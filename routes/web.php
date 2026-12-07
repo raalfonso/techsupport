@@ -34,7 +34,8 @@ use App\Http\Controllers\{
     TaskAssignController,
     MeetingAttendeeController,
     RequestPersonnelController,
-    ResourceController
+    ResourceController,
+    HeadTrackController
 };
 
 /*
@@ -168,6 +169,34 @@ Route::middleware('auth')->group(function () {
     
     // Meeting Attendee Routes
     Route::resource('meeting-attendees', App\Http\Controllers\MeetingAttendeeController::class);
+
+    // Head Track Routes (restricted to head_track_admin and head_track_encoder)
+    Route::prefix('headtrack')
+        ->name('headtrack.')
+        ->middleware('level:head_track_admin,head_track_encoder')
+        ->group(function () {
+            Route::get('/', [HeadTrackController::class, 'index'])->name('index');
+            Route::post('/quick-checkin', [HeadTrackController::class, 'quickCheckin'])->name('quick-checkin');
+            Route::get('/create', [HeadTrackController::class, 'create'])->name('create');
+            Route::post('/', [HeadTrackController::class, 'store'])->name('store');
+            Route::get('/{headtrack}', [HeadTrackController::class, 'show'])->name('show');
+            Route::get('/{headtrack}/edit', [HeadTrackController::class, 'edit'])->name('edit');
+            Route::put('/{headtrack}', [HeadTrackController::class, 'update'])->name('update');
+            Route::delete('/{headtrack}', [HeadTrackController::class, 'destroy'])->name('destroy');
+
+            // Log sub-routes
+            Route::post('/{headtrack}/logs', [HeadTrackController::class, 'logStore'])->name('logs.store');
+            Route::patch('/{headtrack}/logs/{log}/cancel', [HeadTrackController::class, 'logCancel'])->name('logs.cancel');
+            Route::delete('/{headtrack}/logs/{log}', [HeadTrackController::class, 'logDestroy'])->name('logs.destroy');
+
+            // Status management (head_track_admin only)
+            Route::middleware('level:head_track_admin')->group(function () {
+                Route::get('/status/index', [HeadTrackController::class, 'statusIndex'])->name('status.index');
+                Route::post('/status', [HeadTrackController::class, 'statusStore'])->name('status.store');
+                Route::put('/status/{status}', [HeadTrackController::class, 'statusUpdate'])->name('status.update');
+                Route::delete('/status/{status}', [HeadTrackController::class, 'statusDestroy'])->name('status.destroy');
+            });
+        });
   
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 

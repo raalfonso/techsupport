@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+    <defs>
+        <linearGradient id="ht-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#3B82F6"/>
+            <stop offset="55%" stop-color="#1D4ED8"/>
+            <stop offset="100%" stop-color="#3730A3"/>
+        </linearGradient>
+        <linearGradient id="ht-shine" x1="32" y1="0" x2="32" y2="34" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+        </linearGradient>
+    </defs>
+
+    <!-- Rounded app tile -->
+    <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#ht-bg)"/>
+    <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#ht-shine)"/>
+    <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/>
+
+    <!-- Subtle radar/tracking ring -->
+    <circle cx="31" cy="30" r="19" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+    <!-- Whereabouts location pin + head silhouette -->
+    <path d="M31 13C22.163 13 15 20.163 15 29C15 39.8 27.6 50.1 30.2 52.1C30.67 52.46 31.33 52.46 31.8 52.1C34.4 50.1 47 39.8 47 29C47 20.163 39.837 13 31 13Z" fill="#FFFFFF" fill-opacity="0.96"/>
+
+    <!-- Inner person/head emblem -->
+    <circle cx="31" cy="24.5" r="4.5" fill="#1D4ED8"/>
+    <path d="M23.5 36.2C24.5 32.6 27.4 30.5 31 30.5C34.6 30.5 37.5 32.6 38.5 36.2" stroke="#1D4ED8" stroke-width="3.2" stroke-linecap="round"/>
+
+    <!-- Live availability status badge -->
+    <circle cx="49" cy="15" r="6.5" fill="#10B981" stroke="#FFFFFF" stroke-width="2.5"/>
+</svg>
