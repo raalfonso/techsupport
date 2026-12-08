@@ -12,6 +12,7 @@ use App\Http\Controllers\{
     IssuesController,
     CategoryController,
     DepartmentController,
+    DivisionController,
     ReportController,
     HomeController,
     MainController,
@@ -35,7 +36,8 @@ use App\Http\Controllers\{
     MeetingAttendeeController,
     RequestPersonnelController,
     ResourceController,
-    HeadTrackController
+    HeadTrackController,
+    HeadListController
 };
 
 /*
@@ -67,10 +69,16 @@ Route::middleware('auth')->group(function () {
     Route::resource('issues', IssuesController::class);
     Route::resource('auth', AuthItemController::class);
     Route::resource('auth-child', AuthItemChildController::class);
+    Route::get('/auth-assignment/export', [AuthAssignmentController::class, 'export'])->name('auth-assignment.export');
+    Route::get('/auth-assignment/template', [AuthAssignmentController::class, 'downloadTemplate'])->name('auth-assignment.template');
+    Route::post('/auth-assignment/import', [AuthAssignmentController::class, 'import'])->name('auth-assignment.import');
     Route::resource('auth-assignment', AuthAssignmentController::class);
 
     Route::resource('category', CategoryController::class);
     Route::resource('department', DepartmentController::class);
+    Route::get('/division/template', [DivisionController::class, 'downloadTemplate'])->name('division.template');
+    Route::post('/division/import', [DivisionController::class, 'import'])->name('division.import');
+    Route::resource('division', DivisionController::class);
     Route::resource('devwatch', DevWatchController::class);
     Route::resource('request-personnel', RequestPersonnelController::class);
     Route::get('/request-personnel-approval', [RequestPersonnelController::class, 'approval'])->name('request-personnel.approval');
@@ -179,6 +187,25 @@ Route::middleware('auth')->group(function () {
             Route::post('/quick-checkin', [HeadTrackController::class, 'quickCheckin'])->name('quick-checkin');
             Route::get('/create', [HeadTrackController::class, 'create'])->name('create');
             Route::post('/', [HeadTrackController::class, 'store'])->name('store');
+
+            // Status & Head List management (head_track_admin only) — registered before /{headtrack} wildcard
+            Route::middleware('level:head_track_admin')->group(function () {
+                Route::get('/status/index', [HeadTrackController::class, 'statusIndex'])->name('status.index');
+                Route::post('/status', [HeadTrackController::class, 'statusStore'])->name('status.store');
+                Route::put('/status/{status}', [HeadTrackController::class, 'statusUpdate'])->name('status.update');
+                Route::delete('/status/{status}', [HeadTrackController::class, 'statusDestroy'])->name('status.destroy');
+
+                Route::get('/heads/employees/search', [HeadListController::class, 'searchEmployees'])->name('heads.employees.search');
+                Route::get('/heads/export', [HeadListController::class, 'export'])->name('heads.export');
+                Route::get('/heads/template', [HeadListController::class, 'downloadTemplate'])->name('heads.template');
+                Route::post('/heads/import', [HeadListController::class, 'import'])->name('heads.import');
+                Route::get('/heads', [HeadListController::class, 'index'])->name('heads.index');
+                Route::post('/heads', [HeadListController::class, 'store'])->name('heads.store');
+                Route::put('/heads/{headList}', [HeadListController::class, 'update'])->name('heads.update');
+                Route::patch('/heads/{headList}/status', [HeadListController::class, 'updateStatus'])->name('heads.status');
+                Route::delete('/heads/{headList}', [HeadListController::class, 'destroy'])->name('heads.destroy');
+            });
+
             Route::get('/{headtrack}', [HeadTrackController::class, 'show'])->name('show');
             Route::get('/{headtrack}/edit', [HeadTrackController::class, 'edit'])->name('edit');
             Route::put('/{headtrack}', [HeadTrackController::class, 'update'])->name('update');
@@ -188,14 +215,6 @@ Route::middleware('auth')->group(function () {
             Route::post('/{headtrack}/logs', [HeadTrackController::class, 'logStore'])->name('logs.store');
             Route::patch('/{headtrack}/logs/{log}/cancel', [HeadTrackController::class, 'logCancel'])->name('logs.cancel');
             Route::delete('/{headtrack}/logs/{log}', [HeadTrackController::class, 'logDestroy'])->name('logs.destroy');
-
-            // Status management (head_track_admin only)
-            Route::middleware('level:head_track_admin')->group(function () {
-                Route::get('/status/index', [HeadTrackController::class, 'statusIndex'])->name('status.index');
-                Route::post('/status', [HeadTrackController::class, 'statusStore'])->name('status.store');
-                Route::put('/status/{status}', [HeadTrackController::class, 'statusUpdate'])->name('status.update');
-                Route::delete('/status/{status}', [HeadTrackController::class, 'statusDestroy'])->name('status.destroy');
-            });
         });
   
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');

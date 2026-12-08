@@ -112,6 +112,7 @@
                         ['route' => 'issues.index', 'active' => 'issues*', 'icon' => 'report', 'label' => 'Issues'],
                         ['route' => 'category.index', 'active' => 'category*', 'icon' => 'category', 'label' => 'Category'],
                         ['route' => 'department.index', 'active' => 'department*', 'icon' => 'account_tree', 'label' => 'Department'],
+                        ['route' => 'division.index', 'active' => 'division*', 'icon' => 'lan', 'label' => 'Division'],
                         ['route' => 'devwatch.index', 'active' => 'devwatch*', 'icon' => 'code', 'label' => 'DevWatch'],
                         ['route' => 'main.index', 'active' => 'main*', 'icon' => 'description', 'label' => 'Main CMS'],
                         ['route' => 'attendance-logs.index', 'active' => 'attendance*', 'icon' => 'schedule', 'label' => 'Attendance'],

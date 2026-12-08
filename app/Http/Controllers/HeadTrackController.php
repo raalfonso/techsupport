@@ -3,12 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Department;
+use App\Models\HeadList;
 use App\Models\HeadTrack;
 use App\Models\HeadTrackLog;
 use App\Models\HeadTrackStatus;
-use App\Models\Signatory;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class HeadTrackController extends Controller
 {
@@ -48,9 +49,9 @@ class HeadTrackController extends Controller
     }
 
     /**
-     * Restrict a Signatory query to the encoder's department when applicable.
+     * Restrict a HeadList query to the encoder's department when applicable.
      */
-    private function scopeSignatoriesQuery($query, ?int $departmentId)
+    private function scopeHeadListQuery($query, ?int $departmentId)
     {
         if ($departmentId === null) {
             return $query;
@@ -60,13 +61,31 @@ class HeadTrackController extends Controller
             return $query->whereRaw('1 = 0');
         }
 
-        return $query->where(function ($q) use ($departmentId) {
-            $q->where('department_id', $departmentId)
-              ->orWhere(function ($sub) use ($departmentId) {
-                  $sub->whereNull('department_id')
-                      ->whereHas('employee', fn ($eq) => $eq->where('department_id', $departmentId));
-              });
+        return $query->where('department_id', $departmentId);
+    }
+
+    /**
+     * Build the ordered selectable HeadList collection for check-in forms.
+     */
+    private function getSelectableHeads(?int $departmentId, ?int $includeId = null)
+    {
+        $query = $this->scopeHeadListQuery(
+            HeadList::with(['employee', 'department', 'division']),
+            $departmentId
+        );
+
+        $query->where(function ($q) use ($includeId) {
+            $q->where('status', '!=', HeadList::STATUS_INACTIVE);
+            if ($includeId !== null) {
+                $q->orWhere('id', $includeId);
+            }
         });
+
+        return $query
+            ->orderByRaw("CASE status WHEN 'Active' THEN 0 WHEN 'On Leave' THEN 1 ELSE 2 END")
+            ->orderByRaw("CASE position WHEN 'Department Head' THEN 0 WHEN 'Division Head' THEN 1 WHEN 'Officer in Charge' THEN 2 ELSE 3 END")
+            ->orderBy('id')
+            ->get();
     }
 
     /**
@@ -82,21 +101,21 @@ class HeadTrackController extends Controller
             return $query->whereRaw('1 = 0');
         }
 
-        return $query->whereHas('employee', fn ($q) => $this->scopeSignatoriesQuery($q, $departmentId));
+        return $query->whereHas('employee', fn ($q) => $this->scopeHeadListQuery($q, $departmentId));
     }
 
     /**
-     * Ensure the target signatory belongs to the encoder's department.
+     * Ensure the target HeadList entry belongs to the encoder's department.
      */
-    private function authorizeSignatoryId(int $signatoryId): void
+    private function authorizeHeadListId(int $headListId): void
     {
         $departmentId = $this->encoderDepartmentId();
         if ($departmentId === null) {
             return;
         }
 
-        $allowed = $this->scopeSignatoriesQuery(
-            Signatory::where('id', $signatoryId),
+        $allowed = $this->scopeHeadListQuery(
+            HeadList::where('id', $headListId),
             $departmentId
         )->exists();
 
@@ -110,7 +129,141 @@ class HeadTrackController extends Controller
      */
     private function authorizeHeadTrack(HeadTrack $headtrack): void
     {
-        $this->authorizeSignatoryId((int) $headtrack->employee_id);
+        $this->authorizeHeadListId((int) $headtrack->employee_id);
+    }
+
+    /**
+     * Resolve a head's effective status log (and next upcoming log) at a specific date & time.
+     *
+     * Rules:
+     * - Every non-cancelled log defines a [start, end] interval based on its date (or start_date..end_date)
+     *   and time_start..time_end (open-ended time_end lasts until 23:59:59 of its date/end_date).
+     * - Logs whose start is in the future relative to $refMoment do NOT activate yet; the earliest
+     *   future log is returned as `upcoming`.
+     * - Among intervals active right now (start <= $refMoment <= end), the one with the latest start
+     *   wins (so e.g. 08:00 Present switches to 11:00 On Official Business at 11:00 AM, and reverts
+     *   back to Present after time_end if Official Business has an end time).
+     * - If no interval covers $refMoment directly, falls back to the latest already-started log on
+     *   $refMoment's date.
+     */
+    private function resolveHeadTimeline(array $entries, Carbon $refMoment): array
+    {
+        $items = [];
+        $seenLogIds = [];
+
+        foreach ($entries as $entry) {
+            /** @var HeadTrackLog $log */
+            $log = $entry['log'];
+            /** @var HeadTrack $record */
+            $record = $entry['record'];
+
+            if ($log->is_cancel || isset($seenLogIds[$log->id])) {
+                continue;
+            }
+            $seenLogIds[$log->id] = true;
+
+            $isRange = ($log->start_date !== null && $log->end_date !== null);
+            $startDateStr = $isRange
+                ? $log->start_date->toDateString()
+                : ($record->date?->toDateString() ?? $refMoment->toDateString());
+            $endDateStr = $isRange
+                ? $log->end_date->toDateString()
+                : $startDateStr;
+
+            $startTimeStr = $log->time_start ?: '00:00:00';
+            $endTimeStr = $log->time_end ?: '23:59:59';
+
+            $startAt = Carbon::parse($startDateStr . ' ' . $startTimeStr);
+            $endAt = Carbon::parse($endDateStr . ' ' . $endTimeStr);
+
+            if ($endAt->lt($startAt)) {
+                $endAt = $startAt->copy()->endOfDay();
+            }
+
+            $detailText = null;
+            if ($isRange) {
+                $detailText = $log->start_date->isSameDay($log->end_date)
+                    ? $log->start_date->format('M d, Y')
+                    : $log->start_date->format('M d') . ' – ' . $log->end_date->format('M d, Y');
+            } elseif ($log->time_start) {
+                $detailText = Carbon::parse($log->time_start)->format('h:i A');
+                if ($log->time_end) {
+                    $detailText .= ' – ' . Carbon::parse($log->time_end)->format('h:i A');
+                }
+            }
+
+            $items[] = [
+                'log'           => $log,
+                'record'        => $record,
+                'id'            => (int) $log->id,
+                'status_id'     => (int) $log->head_track_status_id,
+                'status_title'  => $log->status?->title ?? 'Updated',
+                'start_at'      => $startAt,
+                'end_at'        => $endAt,
+                'start_ms'      => $startAt->getTimestampMs(),
+                'end_ms'        => $endAt->getTimestampMs(),
+                'has_end'       => !empty($log->time_end),
+                'date_str'      => $startDateStr,
+                'detail_text'   => $detailText,
+                'start_label'   => $log->time_start
+                    ? Carbon::parse($log->time_start)->format('h:i A')
+                    : $startAt->format('M d'),
+            ];
+        }
+
+        $refMs = $refMoment->getTimestampMs();
+        $refDateStr = $refMoment->toDateString();
+
+        // 1. Intervals currently active at $refMoment
+        $activeNow = array_values(array_filter(
+            $items,
+            fn ($item) => $item['start_ms'] <= $refMs && $item['end_ms'] >= $refMs
+        ));
+
+        $effective = null;
+        if (!empty($activeNow)) {
+            usort($activeNow, function ($a, $b) {
+                return [$b['start_ms'], (int) $b['has_end'], $b['id']]
+                    <=> [$a['start_ms'], (int) $a['has_end'], $a['id']];
+            });
+            $effective = $activeNow[0];
+        } else {
+            // 2. Fallback: latest already-started log on the same date as $refMoment
+            $startedSameDay = array_values(array_filter(
+                $items,
+                fn ($item) => $item['date_str'] === $refDateStr && $item['start_ms'] <= $refMs
+            ));
+            if (!empty($startedSameDay)) {
+                usort($startedSameDay, fn ($a, $b) => [$b['start_ms'], $b['id']] <=> [$a['start_ms'], $a['id']]);
+                $effective = $startedSameDay[0];
+            }
+        }
+
+        // 3. Next upcoming log after $refMoment (same date)
+        $upcomingList = array_values(array_filter(
+            $items,
+            fn ($item) => $item['date_str'] === $refDateStr && $item['start_ms'] > $refMs
+        ));
+        usort($upcomingList, fn ($a, $b) => [$a['start_ms'], $a['id']] <=> [$b['start_ms'], $b['id']]);
+        $upcoming = $upcomingList[0] ?? null;
+
+        // Lightweight schedule payload for client-side live time switching
+        $schedule = array_map(fn ($item) => [
+            'id'           => $item['id'],
+            'status_title' => $item['status_title'],
+            'start_ms'     => $item['start_ms'],
+            'end_ms'       => $item['end_ms'],
+            'has_end'      => $item['has_end'],
+            'date_str'     => $item['date_str'],
+            'detail_text'  => $item['detail_text'],
+            'start_label'  => $item['start_label'],
+        ], $items);
+
+        return [
+            'effective' => $effective,
+            'upcoming'  => $upcoming,
+            'schedule'  => $schedule,
+        ];
     }
 
     /**
@@ -175,7 +328,7 @@ class HeadTrackController extends Controller
         $endDateStr   = $rangeEnd->toDateString();
 
         $headTracksQuery = $this->scopeHeadTracksQuery(
-            HeadTrack::with(['employee.employee', 'employee.department', 'logs.status'])
+            HeadTrack::with(['employee.employee', 'employee.department', 'employee.division', 'logs.status'])
                 ->latest('date')
                 ->latest('id'),
             $encoderDepartmentId
@@ -187,10 +340,7 @@ class HeadTrackController extends Controller
 
         $headTracks = $headTracksQuery->paginate(15)->withQueryString();
 
-        $signatories = $this->scopeSignatoriesQuery(
-            Signatory::with(['employee', 'department'])->orderBy('id'),
-            $encoderDepartmentId
-        )->get();
+        $heads = $this->getSelectableHeads($encoderDepartmentId);
 
         $statuses = HeadTrackStatus::where('is_active', true)
             ->orderBy('id')
@@ -198,7 +348,7 @@ class HeadTrackController extends Controller
 
         // All records inside the selected summary range (department-scoped for encoders)
         $periodRecords = $this->scopeHeadTracksQuery(
-            HeadTrack::with(['employee.employee', 'employee.department', 'logs.status'])
+            HeadTrack::with(['employee.employee', 'employee.department', 'employee.division', 'logs.status'])
                 ->whereBetween('date', [$startDateStr, $endDateStr])
                 ->orderBy('date'),
             $encoderDepartmentId
@@ -225,13 +375,14 @@ class HeadTrackController extends Controller
             // Build per-head breakdown for weekly/monthly/date-range summary
             $empId = $record->employee_id;
             if (!isset($headSummariesMap[$empId])) {
-                $sig = $record->employee;
-                $name = $sig?->employee?->full_name ?? $sig?->employee?->name ?? ('Head #' . $empId);
+                $headItem = $record->employee;
+                $name = $headItem?->employee?->full_name ?? ($headItem?->employee_number ? 'Emp #' . $headItem->employee_number : 'Head #' . $empId);
                 $headSummariesMap[$empId] = [
-                    'signatory_id'  => $empId,
+                    'head_list_id'  => $empId,
                     'name'          => $name,
-                    'position'      => $sig?->position ?? '',
-                    'department'    => $sig?->department?->title ?? $sig?->department?->acronym ?? '',
+                    'position'      => $headItem?->position ?? '',
+                    'department'    => $headItem?->department?->title ?? $headItem?->department?->acronym ?? '',
+                    'division'      => $headItem?->division?->acronym ?? $headItem?->division?->title ?? '',
                     'initials'      => collect(explode(' ', trim($name)))
                         ->filter()
                         ->take(2)
@@ -268,27 +419,181 @@ class HeadTrackController extends Controller
         $summaryStats = [
             'total_records'        => $periodRecords->count(),
             'unique_heads'         => $headSummaries->count(),
-            'total_heads'          => $signatories->count(),
+            'total_heads'          => $heads->count(),
             'total_active_logs'    => $totalActiveLogs,
             'total_cancelled_logs' => $totalCancelledLogs,
             'days_span'            => $rangeStart->copy()->startOfDay()->diffInDays($rangeEnd->copy()->startOfDay()) + 1,
             'status_total'         => array_sum($statusCounts),
         ];
 
-        // Latest non-cancelled check-ins logged for the selected period (department-scoped for encoders)
+        // Latest non-cancelled check-ins active in the selected period (department-scoped for encoders).
+        // Logs with start_date & end_date appear whenever the selected date(s) fall within [start_date, end_date].
         $recentCheckinsQuery = HeadTrackLog::with([
             'headTrack.employee.employee',
             'headTrack.employee.department',
+            'headTrack.employee.division',
             'status',
         ])
             ->where('is_cancel', false)
-            ->whereHas('headTrack', function ($q) use ($startDateStr, $endDateStr, $encoderDepartmentId) {
-                $q->whereBetween('date', [$startDateStr, $endDateStr]);
+            ->whereHas('headTrack', function ($q) use ($encoderDepartmentId) {
                 $this->scopeHeadTracksQuery($q, $encoderDepartmentId);
+            })
+            ->where(function ($dateQ) use ($startDateStr, $endDateStr) {
+                $dateQ->where(function ($rangeQ) use ($startDateStr, $endDateStr) {
+                    $rangeQ->whereNotNull('start_date')
+                        ->whereNotNull('end_date')
+                        ->whereDate('start_date', '<=', $endDateStr)
+                        ->whereDate('end_date', '>=', $startDateStr);
+                })
+                ->orWhere(function ($singleStartQ) use ($startDateStr, $endDateStr) {
+                    $singleStartQ->whereNotNull('start_date')
+                        ->whereNull('end_date')
+                        ->whereDate('start_date', '>=', $startDateStr)
+                        ->whereDate('start_date', '<=', $endDateStr);
+                })
+                ->orWhere(function ($trackDateQ) use ($startDateStr, $endDateStr) {
+                    $trackDateQ->whereNull('start_date')
+                        ->whereHas('headTrack', fn ($htQ) => $htQ->whereBetween('date', [$startDateStr, $endDateStr]));
+                });
             });
 
         $periodLoggedCount = (clone $recentCheckinsQuery)->count();
-        $recentCheckins = $recentCheckinsQuery->latest('id')->take(10)->get();
+        $recentCheckins = $recentCheckinsQuery->latest('id')->take(15)->get();
+
+        // Determine the reference date+time for resolving active status on scorecards:
+        // - If "today" falls inside the selected range (including period === 'today'), evaluate live at now().
+        // - For strictly past ranges, evaluate at end of the range; for strictly future ranges, start day end.
+        $now = now();
+        $isLiveWindow = $now->between($rangeStart, $rangeEnd);
+        $scorecardRefMoment = $isLiveWindow
+            ? $now->copy()
+            : ($rangeEnd->lt($now) ? $rangeEnd->copy()->endOfDay() : $rangeStart->copy()->endOfDay());
+        $scorecardRefDateStr = $scorecardRefMoment->toDateString();
+
+        // Collect all non-cancelled logs per HeadList ID for the reference date (plus overlapping multi-day ranges)
+        // across ALL departments so both head_track_admin and head_track_encoder see every department's status.
+        $allScorecardHeads = $encoderDepartmentId === null
+            ? $heads
+            : $this->getSelectableHeads(null);
+
+        $scorecardDayRecords = HeadTrack::with(['logs.status'])
+            ->whereDate('date', $scorecardRefDateStr)
+            ->orderBy('id')
+            ->get();
+
+        $entriesByHeadId = [];
+        $latestRecordByHeadId = [];
+
+        $overlappingRangeLogs = HeadTrackLog::with(['headTrack', 'status'])
+            ->where('is_cancel', false)
+            ->whereNotNull('start_date')
+            ->whereNotNull('end_date')
+            ->whereDate('start_date', '<=', $scorecardRefDateStr)
+            ->whereDate('end_date', '>=', $scorecardRefDateStr)
+            ->orderBy('id')
+            ->get();
+
+        foreach ($overlappingRangeLogs as $rangeLog) {
+            if ($rangeLog->headTrack) {
+                $hid = (int) $rangeLog->headTrack->employee_id;
+                $entriesByHeadId[$hid][] = [
+                    'log'    => $rangeLog,
+                    'record' => $rangeLog->headTrack,
+                ];
+                $latestRecordByHeadId[$hid] = $rangeLog->headTrack;
+            }
+        }
+
+        foreach ($scorecardDayRecords as $record) {
+            $hid = (int) $record->employee_id;
+            $latestRecordByHeadId[$hid] = $record;
+            foreach ($record->logs as $log) {
+                if (!$log->is_cancel) {
+                    $entriesByHeadId[$hid][] = [
+                        'log'    => $log,
+                        'record' => $record,
+                    ];
+                }
+            }
+        }
+
+        // Build per-department scorecards (color-coded on the left by Department Head's active status at date+time)
+        $buildHeadEntry = function (HeadList $head) use ($entriesByHeadId, $latestRecordByHeadId, $scorecardRefMoment): array {
+            $hid = (int) $head->id;
+            $resolved = $this->resolveHeadTimeline($entriesByHeadId[$hid] ?? [], $scorecardRefMoment);
+            $effective = $resolved['effective'];
+            $upcoming = $resolved['upcoming'];
+            $record = $effective['record'] ?? ($latestRecordByHeadId[$hid] ?? null);
+            $name = $head->employee?->full_name ?? ('Emp #' . $head->employee_number);
+
+            $statusTitle = $effective['status_title'] ?? null;
+            $fallbackOnLeave = false;
+            if (!$statusTitle && $head->status === HeadList::STATUS_ON_LEAVE) {
+                $statusTitle = 'On Leave';
+                $fallbackOnLeave = true;
+            }
+
+            $detailText = $effective['detail_text'] ?? ($fallbackOnLeave ? 'Marked On Leave' : null);
+
+            return [
+                'id'                => $hid,
+                'name'              => $name,
+                'initials'          => collect(explode(' ', trim($name)))
+                    ->filter()
+                    ->take(2)
+                    ->map(fn ($p) => strtoupper(mb_substr($p, 0, 1)))
+                    ->implode('') ?: 'NA',
+                'position'          => $head->position,
+                'division'          => $head->division?->acronym ?: ($head->division?->title ?? ''),
+                'division_full'     => $head->division?->title ?? '',
+                'place'             => $head->place_of_assignment ?? '',
+                'head_status'       => $head->status,
+                'fallback_on_leave' => $fallbackOnLeave,
+                'status_id'         => $effective['status_id'] ?? null,
+                'status_title'      => $statusTitle,
+                'detail_text'       => $detailText,
+                'upcoming_title'    => $upcoming['status_title'] ?? null,
+                'upcoming_time'     => $upcoming['start_label'] ?? null,
+                'schedule'          => $resolved['schedule'],
+                'record'            => $record,
+                'has_log'           => !empty($resolved['schedule']),
+            ];
+        };
+
+        // Group all active HeadList entries by department so every department with assigned
+        // head(s) appears for both admins and encoders (styled grey when no log exists yet).
+        $departmentScorecards = $allScorecardHeads
+            ->groupBy('department_id')
+            ->map(function ($deptHeads) use ($buildHeadEntry, $encoderDepartmentId) {
+                $first = $deptHeads->first();
+                $dept = $first?->department;
+                $entries = $deptHeads->map($buildHeadEntry)->values();
+
+                $deptHead = $entries->first(fn ($e) => $e['position'] === HeadList::POSITION_DEPARTMENT_HEAD);
+                $oics = $entries->filter(fn ($e) => $e['position'] === HeadList::POSITION_OIC)->values();
+                $divHeads = $entries->filter(fn ($e) => $e['position'] === HeadList::POSITION_DIVISION_HEAD)->values();
+
+                // Left-side color follows the Department Head's status (falls back to OIC or first Division Head)
+                $primaryHead = $deptHead ?? $oics->first() ?? $divHeads->first();
+                $deptId = $dept?->id ?? $first?->department_id;
+                $canManage = $encoderDepartmentId === null || (int) $deptId === $encoderDepartmentId;
+
+                return [
+                    'department_id'   => $deptId,
+                    'acronym'         => $dept?->acronym ?: ($dept?->title ?? 'Unassigned'),
+                    'title'           => $dept?->title ?? 'Unassigned Department',
+                    'primary_head'    => $primaryHead,
+                    'department_head' => $deptHead,
+                    'oics'            => $oics->all(),
+                    'division_heads'  => $divHeads->all(),
+                    'primary_status'  => $primaryHead['status_title'] ?? null,
+                    'logged_count'    => $entries->where('has_log', true)->count(),
+                    'total_heads'     => $entries->count(),
+                    'can_manage'      => $canManage,
+                ];
+            })
+            ->sortBy(fn ($card) => strtolower($card['acronym'] . ' ' . $card['title']))
+            ->values();
 
         // Build Daily Availability Trend line chart data
         // On "today", show the full current week (Mon–Sun) so the weekly trend is always visible.
@@ -366,7 +671,7 @@ class HeadTrackController extends Controller
 
         return view('headtrack.index', compact(
             'headTracks',
-            'signatories',
+            'heads',
             'statuses',
             'statusCounts',
             'recentCheckins',
@@ -377,6 +682,9 @@ class HeadTrackController extends Controller
             'rangeLabel',
             'headSummaries',
             'summaryStats',
+            'departmentScorecards',
+            'isLiveWindow',
+            'scorecardRefDateStr',
             'scopedDepartment',
             'encoderMissingDepartment',
             'trendChartData'
@@ -384,36 +692,135 @@ class HeadTrackController extends Controller
     }
 
     /**
-     * Quickly record a daily whereabouts check-in from the dashboard.
+     * Determine whether the selected HeadTrackStatus requires a start & end date range
+     * (e.g. "On Leave" or "On Foreign Travel").
+     */
+    private function isDateRangeRequiredStatus(?int $statusId): bool
+    {
+        if (!$statusId) {
+            return false;
+        }
+
+        $title = HeadTrackStatus::where('id', $statusId)->value('title');
+        if ($title === null) {
+            return false;
+        }
+
+        $lower = strtolower($title);
+        return str_contains($lower, 'leave') || str_contains($lower, 'foreign');
+    }
+
+    /**
+     * Determine whether the selected HeadTrackStatus represents an "On Official Business" status.
+     */
+    private function isOfficialBusinessStatus(?int $statusId): bool
+    {
+        if (!$statusId) {
+            return false;
+        }
+
+        $title = HeadTrackStatus::where('id', $statusId)->value('title');
+        if ($title === null) {
+            return false;
+        }
+
+        $lower = strtolower($title);
+        return !str_contains($lower, 'leave')
+            && !str_contains($lower, 'foreign')
+            && str_contains($lower, 'official');
+    }
+
+    /**
+     * Resolve (or create) the default "Present" status ID when no status is selected.
+     */
+    private function resolveDefaultPresentStatusId(): int
+    {
+        $present = HeadTrackStatus::whereRaw('LOWER(title) = ?', ['present'])->first()
+            ?? HeadTrackStatus::whereRaw('LOWER(title) LIKE ?', ['%present%'])->first();
+
+        if ($present) {
+            return (int) $present->id;
+        }
+
+        return (int) HeadTrackStatus::create([
+            'title'     => 'Present',
+            'is_active' => true,
+        ])->id;
+    }
+
+    /**
+     * Quickly record a daily whereabouts check-in from the dashboard (supports multiple heads).
      */
     public function quickCheckin(Request $request)
     {
+        if (!$request->has('employee_ids') && $request->filled('employee_id')) {
+            $request->merge(['employee_ids' => [$request->input('employee_id')]]);
+        }
+
+        $statusId = $request->integer('head_track_status_id') ?: null;
+        $requiresDateRange = $this->isDateRangeRequiredStatus($statusId);
+        $isOfficialBusiness = !$requiresDateRange && $this->isOfficialBusinessStatus($statusId);
+        $statusLabel = ($requiresDateRange && $statusId)
+            ? (HeadTrackStatus::where('id', $statusId)->value('title') ?? 'this status')
+            : 'this status';
+
         $validated = $request->validate([
-            'employee_id'          => 'required|exists:signatories,id',
-            'head_track_status_id' => 'required|exists:head_track_status,id',
-            'date'                 => 'nullable|date',
-            'time_start'           => 'nullable|date_format:H:i',
+            'employee_ids'         => 'required|array|min:1',
+            'employee_ids.*'       => 'required|integer|distinct|exists:head_list,id',
+            'head_track_status_id' => 'nullable|exists:head_track_status,id',
+            'date'                 => ($requiresDateRange || $isOfficialBusiness) ? 'required|date' : 'nullable|date',
+            'start_date'           => $requiresDateRange ? 'required|date' : 'nullable|date',
+            'end_date'             => $requiresDateRange ? 'required|date|after_or_equal:start_date' : 'nullable|date|after_or_equal:start_date',
+            'time_start'           => $isOfficialBusiness ? 'required|date_format:H:i' : 'nullable|date_format:H:i',
             'time_end'             => 'nullable|date_format:H:i|after:time_start',
+        ], [
+            'employee_ids.required'   => 'Please select at least one head or officer in charge.',
+            'employee_ids.min'        => 'Please select at least one head or officer in charge.',
+            'date.required'           => $isOfficialBusiness ? 'Date is required when logging On Official Business.' : "Date is required when logging {$statusLabel}.",
+            'start_date.required'     => "Start date is required when logging {$statusLabel}.",
+            'end_date.required'       => "End date is required when logging {$statusLabel}.",
+            'end_date.after_or_equal' => 'End date must be on or after the start date.',
+            'time_start.required'     => 'Time start is required when logging On Official Business.',
         ]);
 
-        $this->authorizeSignatoryId((int) $validated['employee_id']);
+        $employeeIds = array_values(array_unique(array_map('intval', $validated['employee_ids'])));
+        foreach ($employeeIds as $headId) {
+            $this->authorizeHeadListId($headId);
+        }
 
-        $date = $validated['date'] ?? today()->toDateString();
+        $resolvedStatusId = !empty($validated['head_track_status_id'])
+            ? (int) $validated['head_track_status_id']
+            : $this->resolveDefaultPresentStatusId();
 
-        $headTrack = HeadTrack::firstOrCreate([
-            'date'        => $date,
-            'employee_id' => $validated['employee_id'],
-        ]);
+        $date = $validated['date'] ?? $validated['start_date'] ?? today()->toDateString();
+        $timeStart = $validated['time_start'] ?: now()->format('H:i');
+        $timeEnd = $validated['time_end'] ?: null;
 
-        $headTrack->logs()->create([
-            'head_track_status_id' => $validated['head_track_status_id'],
-            'time_start'           => $validated['time_start'] ?: now()->format('H:i'),
-            'time_end'             => $validated['time_end'] ?: null,
-            'is_cancel'            => false,
-        ]);
+        DB::transaction(function () use ($employeeIds, $date, $resolvedStatusId, $isOfficialBusiness, $validated, $timeStart, $timeEnd) {
+            foreach ($employeeIds as $headId) {
+                $headTrack = HeadTrack::firstOrCreate([
+                    'date'        => $date,
+                    'employee_id' => $headId,
+                ]);
+
+                $headTrack->logs()->create([
+                    'head_track_status_id' => $resolvedStatusId,
+                    'start_date'           => $isOfficialBusiness ? null : ($validated['start_date'] ?? null),
+                    'end_date'             => $isOfficialBusiness ? null : ($validated['end_date'] ?? null),
+                    'time_start'           => $timeStart,
+                    'time_end'             => $timeEnd,
+                    'is_cancel'            => false,
+                ]);
+            }
+        });
+
+        $count = count($employeeIds);
+        $message = $count === 1
+            ? 'Daily status recorded successfully.'
+            : "Daily status recorded for {$count} heads successfully.";
 
         return redirect()->route('headtrack.index')
-            ->with('success', 'Daily status recorded successfully.');
+            ->with('success', $message);
     }
 
     /**
@@ -422,51 +829,90 @@ class HeadTrackController extends Controller
     public function create()
     {
         $encoderDepartmentId = $this->encoderDepartmentId();
-        $signatories = $this->scopeSignatoriesQuery(
-            Signatory::with(['employee', 'department'])->orderBy('id'),
-            $encoderDepartmentId
-        )->get();
+        $heads = $this->getSelectableHeads($encoderDepartmentId);
         $statuses = HeadTrackStatus::where('is_active', true)->orderBy('id')->get();
 
-        return view('headtrack.create', compact('signatories', 'statuses'));
+        return view('headtrack.create', compact('heads', 'statuses'));
     }
 
     /**
-     * Store a newly created head track record (and optional daily status log).
+     * Store newly created head track record(s) and daily status log(s), defaulting to Present.
      */
     public function store(Request $request)
     {
+        if (!$request->has('employee_ids') && $request->filled('employee_id')) {
+            $request->merge(['employee_ids' => [$request->input('employee_id')]]);
+        }
+
+        $statusId = $request->integer('head_track_status_id') ?: null;
+        $requiresDateRange = $this->isDateRangeRequiredStatus($statusId);
+        $isOfficialBusiness = !$requiresDateRange && $this->isOfficialBusinessStatus($statusId);
+        $statusLabel = ($requiresDateRange && $statusId)
+            ? (HeadTrackStatus::where('id', $statusId)->value('title') ?? 'this status')
+            : 'this status';
+
         $validated = $request->validate([
-            'date'                 => 'nullable|date',
-            'employee_id'          => 'required|exists:signatories,id',
+            'employee_ids'         => 'required|array|min:1',
+            'employee_ids.*'       => 'required|integer|distinct|exists:head_list,id',
+            'date'                 => ($requiresDateRange || $isOfficialBusiness) ? 'required|date' : 'nullable|date',
             'head_track_status_id' => 'nullable|exists:head_track_status,id',
-            'time_start'           => 'nullable|date_format:H:i',
+            'start_date'           => $requiresDateRange ? 'required|date' : 'nullable|date',
+            'end_date'             => $requiresDateRange ? 'required|date|after_or_equal:start_date' : 'nullable|date|after_or_equal:start_date',
+            'time_start'           => $isOfficialBusiness ? 'required|date_format:H:i' : 'nullable|date_format:H:i',
             'time_end'             => 'nullable|date_format:H:i|after:time_start',
+        ], [
+            'employee_ids.required'   => 'Please select at least one head or officer in charge.',
+            'employee_ids.min'        => 'Please select at least one head or officer in charge.',
+            'date.required'           => $isOfficialBusiness ? 'Date is required when logging On Official Business.' : "Date is required when logging {$statusLabel}.",
+            'start_date.required'     => "Start date is required when logging {$statusLabel}.",
+            'end_date.required'       => "End date is required when logging {$statusLabel}.",
+            'end_date.after_or_equal' => 'End date must be on or after the start date.',
+            'time_start.required'     => 'Time start is required when logging On Official Business.',
         ]);
 
-        $this->authorizeSignatoryId((int) $validated['employee_id']);
+        $employeeIds = array_values(array_unique(array_map('intval', $validated['employee_ids'])));
+        foreach ($employeeIds as $headId) {
+            $this->authorizeHeadListId($headId);
+        }
 
-        $date = $validated['date'] ?? today()->toDateString();
+        $resolvedStatusId = !empty($validated['head_track_status_id'])
+            ? (int) $validated['head_track_status_id']
+            : $this->resolveDefaultPresentStatusId();
 
-        $headTrack = HeadTrack::firstOrCreate([
-            'date'        => $date,
-            'employee_id' => $validated['employee_id'],
-        ]);
+        $date = $validated['date'] ?? $validated['start_date'] ?? today()->toDateString();
+        $timeStart = $validated['time_start'] ?: now()->format('H:i');
+        $timeEnd = $validated['time_end'] ?: null;
 
-        if (!empty($validated['head_track_status_id'])) {
-            $headTrack->logs()->create([
-                'head_track_status_id' => $validated['head_track_status_id'],
-                'time_start'           => $validated['time_start'] ?: now()->format('H:i'),
-                'time_end'             => $validated['time_end'] ?: null,
-                'is_cancel'            => false,
-            ]);
+        $createdTracks = DB::transaction(function () use ($employeeIds, $date, $resolvedStatusId, $isOfficialBusiness, $validated, $timeStart, $timeEnd) {
+            $tracks = [];
+            foreach ($employeeIds as $headId) {
+                $headTrack = HeadTrack::firstOrCreate([
+                    'date'        => $date,
+                    'employee_id' => $headId,
+                ]);
 
-            return redirect()->route('headtrack.show', $headTrack)
+                $headTrack->logs()->create([
+                    'head_track_status_id' => $resolvedStatusId,
+                    'start_date'           => $isOfficialBusiness ? null : ($validated['start_date'] ?? null),
+                    'end_date'             => $isOfficialBusiness ? null : ($validated['end_date'] ?? null),
+                    'time_start'           => $timeStart,
+                    'time_end'             => $timeEnd,
+                    'is_cancel'            => false,
+                ]);
+
+                $tracks[] = $headTrack;
+            }
+            return $tracks;
+        });
+
+        $count = count($createdTracks);
+        if ($count === 1) {
+            return redirect()->route('headtrack.show', $createdTracks[0])
                 ->with('success', 'Daily status recorded successfully.');
         }
 
-        return redirect()->route('headtrack.show', $headTrack)
-            ->with('success', 'Head track record created successfully.');
+        return redirect()->route('headtrack.index')
+            ->with('success', "Daily status recorded for {$count} heads successfully.");
     }
 
     /**
@@ -476,7 +922,7 @@ class HeadTrackController extends Controller
     {
         $this->authorizeHeadTrack($headtrack);
 
-        $headtrack->load(['employee.employee', 'logs.status']);
+        $headtrack->load(['employee.employee', 'employee.department', 'employee.division', 'logs.status']);
         $statuses = HeadTrackStatus::where('is_active', true)->orderBy('title')->get();
 
         return view('headtrack.show', compact('headtrack', 'statuses'));
@@ -490,12 +936,9 @@ class HeadTrackController extends Controller
         $this->authorizeHeadTrack($headtrack);
 
         $encoderDepartmentId = $this->encoderDepartmentId();
-        $signatories = $this->scopeSignatoriesQuery(
-            Signatory::with(['employee', 'department'])->orderBy('id'),
-            $encoderDepartmentId
-        )->get();
+        $heads = $this->getSelectableHeads($encoderDepartmentId, (int) $headtrack->employee_id);
 
-        return view('headtrack.edit', compact('headtrack', 'signatories'));
+        return view('headtrack.edit', compact('headtrack', 'heads'));
     }
 
     /**
@@ -507,10 +950,10 @@ class HeadTrackController extends Controller
 
         $validated = $request->validate([
             'date'        => 'required|date',
-            'employee_id' => 'required|exists:signatories,id',
+            'employee_id' => 'required|exists:head_list,id',
         ]);
 
-        $this->authorizeSignatoryId((int) $validated['employee_id']);
+        $this->authorizeHeadListId((int) $validated['employee_id']);
 
         $headtrack->update($validated);
 
@@ -540,12 +983,31 @@ class HeadTrackController extends Controller
     {
         $this->authorizeHeadTrack($headtrack);
 
+        $statusId = $request->integer('head_track_status_id') ?: null;
+        $requiresDateRange = $this->isDateRangeRequiredStatus($statusId);
+        $isOfficialBusiness = !$requiresDateRange && $this->isOfficialBusinessStatus($statusId);
+        $statusLabel = ($requiresDateRange && $statusId)
+            ? (HeadTrackStatus::where('id', $statusId)->value('title') ?? 'this status')
+            : 'this status';
+
         $validated = $request->validate([
             'head_track_status_id' => 'required|exists:head_track_status,id',
-            'time_start'           => 'nullable|date_format:H:i',
+            'start_date'           => $requiresDateRange ? 'required|date' : 'nullable|date',
+            'end_date'             => $requiresDateRange ? 'required|date|after_or_equal:start_date' : 'nullable|date|after_or_equal:start_date',
+            'time_start'           => $isOfficialBusiness ? 'required|date_format:H:i' : 'nullable|date_format:H:i',
             'time_end'             => 'nullable|date_format:H:i|after:time_start',
             'is_cancel'            => 'boolean',
+        ], [
+            'start_date.required'     => "Start date is required when logging {$statusLabel}.",
+            'end_date.required'       => "End date is required when logging {$statusLabel}.",
+            'end_date.after_or_equal' => 'End date must be on or after the start date.',
+            'time_start.required'     => 'Time start is required when logging On Official Business.',
         ]);
+
+        if ($isOfficialBusiness) {
+            $validated['start_date'] = null;
+            $validated['end_date'] = null;
+        }
 
         $headtrack->logs()->create($validated);
 
@@ -600,6 +1062,7 @@ class HeadTrackController extends Controller
     {
         $validated = $request->validate([
             'title'     => 'required|string|max:255|unique:head_track_status,title',
+            'subtitle'  => 'nullable|string|max:255',
             'is_active' => 'boolean',
         ]);
 
@@ -616,6 +1079,7 @@ class HeadTrackController extends Controller
     {
         $validated = $request->validate([
             'title'     => 'required|string|max:255|unique:head_track_status,title,' . $status->id,
+            'subtitle'  => 'nullable|string|max:255',
             'is_active' => 'boolean',
         ]);
 

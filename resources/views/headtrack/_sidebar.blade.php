@@ -18,9 +18,12 @@
         ->map(fn ($part) => strtoupper(substr($part, 0, 1)))
         ->implode('');
 
-    $isDashboard = request()->routeIs('headtrack.index', 'headtrack.show', 'headtrack.edit');
-    $isCreate    = request()->routeIs('headtrack.create');
-    $isStatuses  = request()->routeIs('headtrack.status.*');
+    $isDashboard   = request()->routeIs('headtrack.index', 'headtrack.show', 'headtrack.edit');
+    $isCreate      = request()->routeIs('headtrack.create');
+    $isDeptHeads   = request()->routeIs('headtrack.heads.*') && request()->query('type', 'department') === 'department';
+    $isDivHeads    = request()->routeIs('headtrack.heads.*') && request()->query('type') === 'division';
+    $isOicHeads    = request()->routeIs('headtrack.heads.*') && request()->query('type') === 'oic';
+    $isStatuses    = request()->routeIs('headtrack.status.*');
 @endphp
 
 {{-- Mobile Backdrop --}}
@@ -145,6 +148,39 @@
                 </p>
                 <div class="space-y-1">
                     @if($isHeadTrackAdmin)
+                        <a
+                            href="{{ route('headtrack.heads.index', ['type' => 'department']) }}"
+                            title="Department Heads"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ht-center-collapsed {{ $isDeptHeads
+                                ? 'ht-nav-active bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 font-semibold'
+                                : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100/80 dark:hover:bg-slate-700/60 hover:text-gray-900 dark:hover:text-white' }}"
+                        >
+                            <i class="material-icons text-xl shrink-0 {{ $isDeptHeads ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 dark:text-slate-400' }}">corporate_fare</i>
+                            <span class="ht-hide-collapsed truncate">Department Heads</span>
+                        </a>
+
+                        <a
+                            href="{{ route('headtrack.heads.index', ['type' => 'division']) }}"
+                            title="Division Heads"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ht-center-collapsed {{ $isDivHeads
+                                ? 'ht-nav-active bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 font-semibold'
+                                : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100/80 dark:hover:bg-slate-700/60 hover:text-gray-900 dark:hover:text-white' }}"
+                        >
+                            <i class="material-icons text-xl shrink-0 {{ $isDivHeads ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 dark:text-slate-400' }}">groups</i>
+                            <span class="ht-hide-collapsed truncate">Division Heads</span>
+                        </a>
+
+                        <a
+                            href="{{ route('headtrack.heads.index', ['type' => 'oic']) }}"
+                            title="Officers in Charge (OIC)"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ht-center-collapsed {{ $isOicHeads
+                                ? 'ht-nav-active bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 font-semibold'
+                                : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100/80 dark:hover:bg-slate-700/60 hover:text-gray-900 dark:hover:text-white' }}"
+                        >
+                            <i class="material-icons text-xl shrink-0 {{ $isOicHeads ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 dark:text-slate-400' }}">supervisor_account</i>
+                            <span class="ht-hide-collapsed truncate">Officers in Charge</span>
+                        </a>
+
                         <a
                             href="{{ route('headtrack.status.index') }}"
                             title="Statuses"

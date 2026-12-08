@@ -4,12 +4,16 @@
 
 @section('content')
 @php
-    $empName = $headtrack->employee->employee->full_name ?? $headtrack->employee->employee->name ?? 'N/A';
-    $empPos  = $headtrack->employee->position ?? '';
+    $headItem = $headtrack->employee;
+    $empName  = $headItem?->employee?->full_name ?? ($headItem?->employee_number ? 'Emp #' . $headItem->employee_number : 'N/A');
+    $empPos   = $headItem?->position ?? '';
+    $empDept  = $headItem?->department?->title ?? $headItem?->department?->acronym ?? '';
+    $empDiv   = $headItem?->division?->title ?? $headItem?->division?->acronym ?? '';
+    $empPlace = $headItem?->place_of_assignment ?? '';
     $empInitials = collect(explode(' ', trim($empName)))
         ->filter()
         ->take(2)
-        ->map(fn ($p) => strtoupper(substr($p, 0, 1)))
+        ->map(fn ($p) => strtoupper(mb_substr($p, 0, 1)))
         ->implode('');
 
     $totalLogs     = $headtrack->logs->count();
@@ -17,6 +21,17 @@
     $cancelledLogs = $headtrack->logs->where('is_cancel', true);
     $latestLog     = $activeLogs->last();
     $isToday       = $headtrack->date && $headtrack->date->isToday();
+    $leaveStatusIds = $statuses
+        ->filter(fn ($s) => str_contains(strtolower($s->title), 'leave') || str_contains(strtolower($s->title), 'foreign'))
+        ->pluck('id')
+        ->map(fn ($id) => (string) $id)
+        ->values();
+
+    $officialBusinessStatusIds = $statuses
+        ->filter(fn ($s) => !str_contains(strtolower($s->title), 'leave') && !str_contains(strtolower($s->title), 'foreign') && str_contains(strtolower($s->title), 'official'))
+        ->pluck('id')
+        ->map(fn ($id) => (string) $id)
+        ->values();
 @endphp
 
 <div class="max-w-5xl mx-auto space-y-6">
@@ -78,14 +93,23 @@
                             </span>
                         @endif
                     </div>
-                    @if($empPos)
-                        <p class="text-sm text-gray-500 dark:text-gray-400 mt-0.5">{{ $empPos }}</p>
+                    @if($empPos || $empDept || $empDiv)
+                        <p class="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
+                            {{ $empPos }}@if($empPos && $empDept) &middot; @endif{{ $empDept }}@if($empDiv) / {{ $empDiv }}@endif
+                        </p>
                     @endif
                     <div class="mt-2.5 flex flex-wrap items-center gap-3 text-xs text-gray-600 dark:text-gray-300">
                         <span class="inline-flex items-center gap-1.5 font-medium">
                             <i class="material-icons text-base text-blue-500">calendar_today</i>
                             {{ $headtrack->date->format('l, F d, Y') }}
                         </span>
+                        @if($empPlace)
+                            <span class="text-gray-300 dark:text-slate-600">&bull;</span>
+                            <span class="inline-flex items-center gap-1 font-medium text-gray-500 dark:text-gray-400">
+                                <i class="material-icons text-sm text-gray-400">location_on</i>
+                                {{ $empPlace }}
+                            </span>
+                        @endif
                         <span class="text-gray-300 dark:text-slate-600">&bull;</span>
                         <span class="font-medium text-gray-500 dark:text-gray-400">Record #{{ $headtrack->id }}</span>
                     </div>
@@ -103,6 +127,14 @@
                                 {{ $latestLog->status->title ?? '—' }}
                             </span>
                         </div>
+                        @if($latestLog->start_date || $latestLog->end_date)
+                            <p class="mt-0.5 text-xs font-medium text-amber-700 dark:text-amber-300 pl-4">
+                                {{ $latestLog->start_date?->format('M d, Y') ?? '—' }}
+                                @if($latestLog->end_date && (!$latestLog->start_date || !$latestLog->start_date->isSameDay($latestLog->end_date)))
+                                    &ndash; {{ $latestLog->end_date->format('M d, Y') }}
+                                @endif
+                            </p>
+                        @endif
                         @if($latestLog->time_start || $latestLog->time_end)
                             <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400 pl-4">
                                 {{ $latestLog->time_start ? \Carbon\Carbon::parse($latestLog->time_start)->format('g:i A') : '—' }}
@@ -133,6 +165,12 @@
     {{-- Add Log Entry Card --}}
     <div
         x-data="addLogForm({
+            leaveStatusIds: @js($leaveStatusIds),
+            officialBusinessStatusIds: @js($officialBusinessStatusIds),
+            statusId: @js((string) old('head_track_status_id', '')),
+            startDate: @js(old('start_date', '')),
+            endDate: @js(old('end_date', '')),
+            defaultDate: @js($headtrack->date?->format('Y-m-d') ?? date('Y-m-d')),
             timeStart: @js(old('time_start', '')),
             timeEnd: @js(old('time_end', ''))
         })"
@@ -172,6 +210,8 @@
                         <select
                             id="head_track_status_id"
                             name="head_track_status_id"
+                            x-model="statusId"
+                            @change="onStatusChange()"
                             required
                             class="w-full rounded-xl border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900/70 px-3.5 py-2.5 text-sm text-gray-900 dark:text-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
                         >
@@ -188,7 +228,7 @@
                     <div class="lg:col-span-3">
                         <div class="flex items-center justify-between mb-1.5">
                             <label for="time_start" class="block text-xs font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-300">
-                                Time Start
+                                Time Start <span x-show="isOfficialBusiness" x-cloak class="text-red-500">*</span>
                             </label>
                             <button type="button" @click="setNow()"
                                 class="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline">
@@ -200,6 +240,7 @@
                             id="time_start"
                             name="time_start"
                             x-model="timeStart"
+                            :required="isOfficialBusiness"
                             class="w-full rounded-xl border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900/70 px-3.5 py-2.5 text-sm text-gray-900 dark:text-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
                         >
                     </div>
@@ -208,7 +249,7 @@
                     <div class="lg:col-span-3">
                         <div class="flex items-center justify-between mb-1.5">
                             <label for="time_end" class="block text-xs font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-300">
-                                Time End
+                                Time End <span x-show="isOfficialBusiness" x-cloak class="font-normal normal-case text-gray-400">(Optional)</span>
                             </label>
                             <button type="button" x-show="timeStart" x-cloak @click="addOneHour()"
                                 class="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline">
@@ -229,7 +270,7 @@
                     <div class="lg:col-span-2">
                         <button
                             type="submit"
-                            :disabled="submitting || hasTimeError"
+                            :disabled="submitting || hasTimeError || hasDateRangeError"
                             class="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition"
                         >
                             <i class="material-icons text-lg">add</i>
@@ -237,6 +278,49 @@
                         </button>
                     </div>
                 </div>
+
+                {{-- Start & End Date Row (shown automatically when On Leave; hidden for Official Business) --}}
+                <div
+                    x-show="!isOfficialBusiness && (isOnLeave || startDate || endDate)"
+                    x-cloak
+                    x-transition
+                    class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-amber-200/90 dark:border-amber-500/30 bg-amber-50/40 dark:bg-amber-950/15 p-4"
+                >
+                    <div>
+                        <label for="log_start_date" class="block text-xs font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-300 mb-1.5">
+                            Start Date <span x-show="isOnLeave" class="text-red-500">*</span>
+                        </label>
+                        <input
+                            type="date"
+                            id="log_start_date"
+                            name="start_date"
+                            x-model="startDate"
+                            :required="isOnLeave"
+                            :disabled="isOfficialBusiness"
+                            class="w-full rounded-xl border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900/70 px-3.5 py-2 text-sm text-gray-900 dark:text-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+                        >
+                    </div>
+                    <div>
+                        <label for="log_end_date" class="block text-xs font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-300 mb-1.5">
+                            End Date <span x-show="isOnLeave" class="text-red-500">*</span>
+                        </label>
+                        <input
+                            type="date"
+                            id="log_end_date"
+                            name="end_date"
+                            x-model="endDate"
+                            :min="startDate || null"
+                            :required="isOnLeave"
+                            :disabled="isOfficialBusiness"
+                            class="w-full rounded-xl border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900/70 px-3.5 py-2 text-sm text-gray-900 dark:text-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
+                        >
+                    </div>
+                </div>
+
+                <p x-show="hasDateRangeError" x-cloak class="mt-2.5 text-xs font-medium text-red-600 dark:text-red-400 flex items-center gap-1">
+                    <i class="material-icons text-sm">warning_amber</i>
+                    End Date must be on or after Start Date.
+                </p>
 
                 <p x-show="hasTimeError" x-cloak class="mt-2.5 text-xs font-medium text-amber-600 dark:text-amber-400 flex items-center gap-1">
                     <i class="material-icons text-sm">warning_amber</i>
@@ -329,6 +413,25 @@
                                 </div>
 
                                 <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                                    @if($log->start_date || $log->end_date)
+                                        @php
+                                            $daysCount = ($log->start_date && $log->end_date)
+                                                ? ($log->start_date->diffInDays($log->end_date) + 1)
+                                                : null;
+                                        @endphp
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 font-medium">
+                                            <i class="material-icons text-sm">date_range</i>
+                                            <span>
+                                                {{ $log->start_date?->format('M d, Y') ?? '—' }}
+                                                @if($log->end_date && (!$log->start_date || !$log->start_date->isSameDay($log->end_date)))
+                                                    &ndash; {{ $log->end_date->format('M d, Y') }}
+                                                @endif
+                                                @if($daysCount)
+                                                    ({{ $daysCount }} {{ $daysCount === 1 ? 'day' : 'days' }})
+                                                @endif
+                                            </span>
+                                        </span>
+                                    @endif
                                     <span class="inline-flex items-center gap-1">
                                         <i class="material-icons text-sm text-gray-400">access_time</i>
                                         @if($startFormatted || $endFormatted)
@@ -418,14 +521,41 @@
 
 @push('scripts')
 <script>
-    function addLogForm({ timeStart, timeEnd }) {
+    function addLogForm({ leaveStatusIds, officialBusinessStatusIds, statusId, startDate, endDate, defaultDate, timeStart, timeEnd }) {
         return {
+            leaveStatusIds: leaveStatusIds || [],
+            officialBusinessStatusIds: officialBusinessStatusIds || [],
+            statusId: statusId || '',
+            startDate: startDate || '',
+            endDate: endDate || '',
+            defaultDate: defaultDate || '',
             timeStart: timeStart || '',
             timeEnd: timeEnd || '',
             submitting: false,
 
+            get isOnLeave() {
+                return this.leaveStatusIds.includes(String(this.statusId));
+            },
+
+            get isOfficialBusiness() {
+                return this.officialBusinessStatusIds.includes(String(this.statusId));
+            },
+
+            get hasDateRangeError() {
+                return !this.isOfficialBusiness && Boolean(this.startDate && this.endDate && this.endDate < this.startDate);
+            },
+
             get hasTimeError() {
                 return Boolean(this.timeStart && this.timeEnd && this.timeEnd <= this.timeStart);
+            },
+
+            onStatusChange() {
+                if (this.isOnLeave && !this.startDate) {
+                    this.startDate = this.defaultDate;
+                } else if (this.isOfficialBusiness) {
+                    this.startDate = '';
+                    this.endDate = '';
+                }
             },
 
             setNow() {

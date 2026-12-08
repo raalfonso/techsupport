@@ -23,9 +23,20 @@ class HeadTrack extends Model
         ];
     }
 
+    /**
+     * The HeadList record associated with this daily whereabouts entry.
+     */
     public function employee()
     {
-        return $this->belongsTo(Signatory::class, 'employee_id');
+        return $this->belongsTo(HeadList::class, 'employee_id');
+    }
+
+    /**
+     * Semantic alias for the HeadList relation.
+     */
+    public function head()
+    {
+        return $this->belongsTo(HeadList::class, 'employee_id');
     }
 
     public function logs()

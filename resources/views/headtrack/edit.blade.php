@@ -4,16 +4,25 @@
 
 @section('content')
 @php
-    $signatoryOptions = $signatories->map(function ($s) {
-        $name = $s->employee->full_name ?? $s->employee->name ?? ('ID: ' . $s->id);
+    $headOptions = $heads->map(function ($h) {
+        $name = $h->employee?->full_name ?? ('Emp #' . $h->employee_number);
+        $dept = $h->department?->acronym ?: ($h->department?->title ?? '');
+        $div = $h->division?->acronym ?: ($h->division?->title ?? '');
+        $scope = $div ? ($dept . ' / ' . $div) : $dept;
+
         return [
-            'id' => (string) $s->id,
-            'name' => $name,
-            'position' => $s->position ?? '',
-            'initials' => collect(explode(' ', trim($name)))
+            'id'              => (string) $h->id,
+            'employee_number' => (string) $h->employee_number,
+            'name'            => $name,
+            'position'        => $h->position ?? '',
+            'department'      => $h->department?->title ?? $dept,
+            'scope'           => $scope,
+            'place'           => $h->place_of_assignment ?? '',
+            'status'          => $h->status ?? '',
+            'initials'        => collect(explode(' ', trim($name)))
                 ->filter()
                 ->take(2)
-                ->map(fn ($p) => strtoupper(substr($p, 0, 1)))
+                ->map(fn ($p) => strtoupper(mb_substr($p, 0, 1)))
                 ->implode(''),
         ];
     })->values();
@@ -39,7 +48,7 @@
             </span>
         </div>
         <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Update the date or assigned signatory for this record.
+            Update the date or assigned head / officer in charge for this record.
         </p>
     </div>
 
@@ -65,8 +74,8 @@
         x-data="editRecordForm({
             initialDate: @js(old('date', $headtrack->date->format('Y-m-d'))),
             originalDate: @js($headtrack->date->format('Y-m-d')),
-            initialSignatory: @js((string) old('employee_id', $headtrack->employee_id)),
-            signatories: @js($signatoryOptions)
+            initialHeadId: @js((string) old('employee_id', $headtrack->employee_id)),
+            heads: @js($headOptions)
         })"
         class="rounded-2xl bg-white dark:bg-slate-800 border border-gray-200/80 dark:border-slate-700/80 shadow-sm overflow-hidden"
     >
@@ -119,26 +128,31 @@
                 </div>
             </div>
 
-            {{-- Searchable Signatory Picker --}}
+            {{-- Searchable Head Picker --}}
             <div>
-                <label for="signatory_search" class="block text-sm font-semibold text-gray-700 dark:text-gray-200 mb-2">
-                    Employee (Signatory) <span class="text-red-500">*</span>
+                <label for="head_search" class="block text-sm font-semibold text-gray-700 dark:text-gray-200 mb-2">
+                    Head / Officer in Charge <span class="text-red-500">*</span>
                 </label>
 
                 <input type="hidden" name="employee_id" :value="selectedId">
 
-                {{-- Selected Signatory Chip --}}
+                {{-- Selected Head Chip --}}
                 <div
-                    x-show="selectedSignatory"
+                    x-show="selectedHead"
                     x-cloak
                     class="mb-2.5 flex items-center justify-between gap-3 rounded-xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-500/10 px-3.5 py-2.5"
                 >
                     <div class="flex items-center gap-3 min-w-0">
                         <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white text-xs font-bold"
-                             x-text="selectedSignatory?.initials || 'NA'"></div>
+                             x-text="selectedHead?.initials || 'NA'"></div>
                         <div class="min-w-0">
-                            <p class="text-sm font-semibold text-gray-900 dark:text-white truncate" x-text="selectedSignatory?.name"></p>
-                            <p class="text-xs text-gray-600 dark:text-gray-300 truncate" x-show="selectedSignatory?.position" x-text="selectedSignatory?.position"></p>
+                            <p class="text-sm font-semibold text-gray-900 dark:text-white truncate" x-text="selectedHead?.name"></p>
+                            <p class="text-xs text-gray-600 dark:text-gray-300 truncate">
+                                <span x-text="selectedHead?.position"></span>
+                                <template x-if="selectedHead?.scope">
+                                    <span x-text="' · ' + selectedHead.scope"></span>
+                                </template>
+                            </p>
                         </div>
                     </div>
                     <button type="button" @click="selectedId = ''"
@@ -152,9 +166,9 @@
                     <i class="material-icons text-lg text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none">search</i>
                     <input
                         type="text"
-                        id="signatory_search"
+                        id="head_search"
                         x-model="search"
-                        placeholder="Search signatory by name or position..."
+                        placeholder="Search by name, emp #, position, department, or division..."
                         class="w-full rounded-t-xl border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900/70 pl-10 pr-9 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
                     >
                     <button
@@ -168,9 +182,9 @@
                     </button>
                 </div>
 
-                {{-- Scrollable Signatory List --}}
+                {{-- Scrollable Head List --}}
                 <div class="max-h-60 overflow-y-auto ht-scroll rounded-b-xl border border-t-0 border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900/40 divide-y divide-gray-100 dark:divide-slate-700/70">
-                    <template x-for="item in filteredSignatories" :key="item.id">
+                    <template x-for="item in filteredHeads" :key="item.id">
                         <button
                             type="button"
                             @click="selectedId = item.id; missingError = false"
@@ -189,7 +203,12 @@
                                 ></div>
                                 <div class="min-w-0">
                                     <p class="text-sm font-semibold text-gray-900 dark:text-white truncate" x-text="item.name"></p>
-                                    <p class="text-xs text-gray-500 dark:text-gray-400 truncate" x-show="item.position" x-text="item.position"></p>
+                                    <p class="text-xs text-gray-500 dark:text-gray-400 truncate">
+                                        <span x-text="item.position"></span>
+                                        <template x-if="item.scope">
+                                            <span x-text="' · ' + item.scope"></span>
+                                        </template>
+                                    </p>
                                 </div>
                             </div>
                             <i
@@ -199,14 +218,14 @@
                         </button>
                     </template>
 
-                    <div x-show="filteredSignatories.length === 0" x-cloak class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
-                        No matching signatory found.
+                    <div x-show="filteredHeads.length === 0" x-cloak class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+                        No matching head found.
                     </div>
                 </div>
 
                 <p x-show="missingError" x-cloak class="mt-2 text-xs font-medium text-red-600 dark:text-red-400 flex items-center gap-1">
                     <i class="material-icons text-sm">info</i>
-                    Please select an employee (signatory) before saving.
+                    Please select a head or officer in charge before saving.
                 </p>
             </div>
 
@@ -232,26 +251,31 @@
 
 @push('scripts')
 <script>
-    function editRecordForm({ initialDate, originalDate, initialSignatory, signatories }) {
+    function editRecordForm({ initialDate, originalDate, initialHeadId, heads }) {
         return {
             date: initialDate,
             originalDate,
-            selectedId: initialSignatory,
-            signatories,
+            selectedId: initialHeadId,
+            heads,
             search: '',
             submitting: false,
             missingError: false,
 
-            get filteredSignatories() {
+            get filteredHeads() {
                 const q = this.search.trim().toLowerCase();
-                if (!q) return this.signatories;
-                return this.signatories.filter((s) =>
-                    s.name.toLowerCase().includes(q) || s.position.toLowerCase().includes(q)
+                if (!q) return this.heads;
+                return this.heads.filter((h) =>
+                    h.name.toLowerCase().includes(q) ||
+                    h.employee_number.toLowerCase().includes(q) ||
+                    h.position.toLowerCase().includes(q) ||
+                    h.department.toLowerCase().includes(q) ||
+                    h.scope.toLowerCase().includes(q) ||
+                    h.place.toLowerCase().includes(q)
                 );
             },
 
-            get selectedSignatory() {
-                return this.signatories.find((s) => s.id === this.selectedId) || null;
+            get selectedHead() {
+                return this.heads.find((h) => h.id === this.selectedId) || null;
             },
 
             setDateOffset(days) {
