@@ -20,4 +20,9 @@ class Department extends Model
     {
         return $this->hasMany(EmployeeMasterlist::class);
     }
+
+    public function divisions()
+    {
+        return $this->hasMany(Division::class);
+    }
 }

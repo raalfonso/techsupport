@@ -82,44 +82,62 @@
                 </div>
             @endif
 
-            <form action="{{ route('headtrack.status.store') }}" method="POST" x-data="{ active: true, submitting: false }" @submit="submitting = true">
+            <form action="{{ route('headtrack.status.store') }}" method="POST" x-data="{ active: {{ old('is_active', '1') ? 'true' : 'false' }}, submitting: false }" @submit="submitting = true">
                 @csrf
-                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                    <div class="flex-1">
+                <div class="grid grid-cols-1 md:grid-cols-12 items-stretch md:items-center gap-3">
+                    <div class="md:col-span-4">
+                        <label for="new-status-title" class="sr-only">Status Title</label>
                         <input
+                            id="new-status-title"
                             type="text"
                             name="title"
-                            placeholder="Status title (e.g. Available, In Meeting, On Official Business)"
+                            placeholder="Status title (e.g. Present, On Leave)"
                             required
+                            maxlength="255"
                             value="{{ old('title') }}"
                             class="w-full rounded-xl border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900/70 px-4 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
                         >
                     </div>
 
-                    {{-- Hidden 0 fallback ensures unchecked submits false --}}
-                    <input type="hidden" name="is_active" value="0">
-                    <label class="inline-flex items-center justify-between sm:justify-start gap-2.5 px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-slate-600 bg-gray-50/70 dark:bg-slate-900/40 text-sm font-medium text-gray-700 dark:text-gray-300 cursor-pointer select-none">
-                        <input type="checkbox" name="is_active" value="1" x-model="active" class="sr-only">
-                        <span
-                            class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
-                            :class="active ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-slate-600'"
+                    <div class="md:col-span-4">
+                        <label for="new-status-subtitle" class="sr-only">Status Subtitle</label>
+                        <input
+                            id="new-status-subtitle"
+                            type="text"
+                            name="subtitle"
+                            placeholder="Subtitle (e.g. On-site at HQ, Field visit)"
+                            maxlength="255"
+                            value="{{ old('subtitle') }}"
+                            class="w-full rounded-xl border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900/70 px-4 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition"
                         >
-                            <span
-                                class="inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform"
-                                :class="active ? 'translate-x-4' : 'translate-x-1'"
-                            ></span>
-                        </span>
-                        <span class="text-xs font-semibold" x-text="active ? 'Active' : 'Inactive'">Active</span>
-                    </label>
+                    </div>
 
-                    <button
-                        type="submit"
-                        :disabled="submitting"
-                        class="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition shrink-0"
-                    >
-                        <i class="material-icons text-lg">add</i>
-                        <span x-text="submitting ? 'Adding...' : 'Add Status'">Add Status</span>
-                    </button>
+                    <div class="md:col-span-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                        {{-- Hidden 0 fallback ensures unchecked submits false --}}
+                        <input type="hidden" name="is_active" value="0">
+                        <label class="inline-flex items-center justify-between sm:justify-start gap-2.5 px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-slate-600 bg-gray-50/70 dark:bg-slate-900/40 text-sm font-medium text-gray-700 dark:text-gray-300 cursor-pointer select-none shrink-0">
+                            <input type="checkbox" name="is_active" value="1" x-model="active" class="sr-only">
+                            <span
+                                class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
+                                :class="active ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-slate-600'"
+                            >
+                                <span
+                                    class="inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform"
+                                    :class="active ? 'translate-x-4' : 'translate-x-1'"
+                                ></span>
+                            </span>
+                            <span class="text-xs font-semibold" x-text="active ? 'Active' : 'Inactive'">Active</span>
+                        </label>
+
+                        <button
+                            type="submit"
+                            :disabled="submitting"
+                            class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition shrink-0"
+                        >
+                            <i class="material-icons text-lg">add</i>
+                            <span x-text="submitting ? 'Adding...' : 'Add Status'">Add Status</span>
+                        </button>
+                    </div>
                 </div>
             </form>
         </div>
@@ -168,19 +186,35 @@
                         <tr>
                             <th class="px-6 py-3.5 font-semibold w-16">#</th>
                             <th class="px-6 py-3.5 font-semibold">Status Title</th>
+                            <th class="px-6 py-3.5 font-semibold">Subtitle</th>
                             <th class="px-6 py-3.5 font-semibold w-32">State</th>
-                            <th class="px-6 py-3.5 font-semibold text-right w-36">Actions</th>
+                            <th class="px-6 py-3.5 font-semibold text-right w-40">Actions</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100 dark:divide-slate-700/70">
                         @foreach($statuses as $status)
+                            @php
+                                $editFormId = 'edit-status-form-' . $status->id;
+                                $searchHaystack = strtolower(trim(($status->title ?? '') . ' ' . ($status->subtitle ?? '')));
+                            @endphp
                             <tr
                                 x-data="{ editing: false, isActive: {{ $status->is_active ? 'true' : 'false' }} }"
-                                x-show="matchesStatus(@js(strtolower($status->title)), {{ $status->is_active ? 'true' : 'false' }})"
+                                x-show="matchesStatus(@js($searchHaystack), {{ $status->is_active ? 'true' : 'false' }})"
                                 @keydown.escape="editing = false"
                                 class="hover:bg-blue-50/30 dark:hover:bg-slate-700/30 transition-colors"
                             >
-                                <td class="px-6 py-3.5 text-gray-400 dark:text-slate-500 font-medium">#{{ $status->id }}</td>
+                                <td class="px-6 py-3.5 text-gray-400 dark:text-slate-500 font-medium">
+                                    #{{ $status->id }}
+                                    <form
+                                        id="{{ $editFormId }}"
+                                        action="{{ route('headtrack.status.update', $status) }}"
+                                        method="POST"
+                                        class="hidden"
+                                    >
+                                        @csrf
+                                        @method('PUT')
+                                    </form>
+                                </td>
 
                                 <td class="px-6 py-3.5">
                                     {{-- View Mode --}}
@@ -190,64 +224,89 @@
                                     </div>
 
                                     {{-- Inline Edit Mode --}}
-                                    <form
-                                        x-show="editing"
-                                        x-cloak
-                                        action="{{ route('headtrack.status.update', $status) }}"
-                                        method="POST"
-                                        class="flex flex-wrap items-center gap-2"
-                                    >
-                                        @csrf
-                                        @method('PUT')
+                                    <div x-show="editing" x-cloak>
                                         <input
                                             type="text"
                                             name="title"
+                                            form="{{ $editFormId }}"
                                             value="{{ $status->title }}"
                                             required
-                                            class="rounded-lg border border-blue-400 dark:border-blue-500 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500/20 outline-none w-56"
+                                            maxlength="255"
+                                            aria-label="Status title"
+                                            class="w-full min-w-[160px] rounded-lg border border-blue-400 dark:border-blue-500 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500/20 outline-none"
                                         >
+                                    </div>
+                                </td>
 
-                                        <input type="hidden" name="is_active" value="0">
+                                <td class="px-6 py-3.5">
+                                    {{-- View Mode --}}
+                                    <div x-show="!editing">
+                                        @if(filled($status->subtitle))
+                                            <span class="text-gray-600 dark:text-gray-300">{{ $status->subtitle }}</span>
+                                        @else
+                                            <span class="text-xs italic text-gray-400 dark:text-slate-500">No subtitle</span>
+                                        @endif
+                                    </div>
+
+                                    {{-- Inline Edit Mode --}}
+                                    <div x-show="editing" x-cloak>
+                                        <input
+                                            type="text"
+                                            name="subtitle"
+                                            form="{{ $editFormId }}"
+                                            value="{{ $status->subtitle }}"
+                                            maxlength="255"
+                                            placeholder="Optional subtitle..."
+                                            aria-label="Status subtitle"
+                                            class="w-full min-w-[180px] rounded-lg border border-blue-400 dark:border-blue-500 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-slate-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
+                                        >
+                                    </div>
+                                </td>
+
+                                <td class="px-6 py-3.5">
+                                    <div x-show="!editing">
+                                        @if($status->is_active)
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                                Active
+                                            </span>
+                                        @else
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-600 dark:bg-slate-700 dark:text-gray-400">
+                                                Inactive
+                                            </span>
+                                        @endif
+                                    </div>
+
+                                    <div x-show="editing" x-cloak>
+                                        <input type="hidden" name="is_active" value="0" form="{{ $editFormId }}">
                                         <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700 dark:text-gray-300 cursor-pointer select-none px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-slate-600 bg-gray-50 dark:bg-slate-800">
-                                            <input type="checkbox" name="is_active" value="1" x-model="isActive"
+                                            <input type="checkbox" name="is_active" value="1" form="{{ $editFormId }}" x-model="isActive"
                                                    class="w-3.5 h-3.5 text-emerald-600 rounded border-gray-300 focus:ring-emerald-500">
                                             <span>Active</span>
                                         </label>
+                                    </div>
+                                </td>
 
-                                        <button type="submit"
+                                <td class="px-6 py-3.5 text-right whitespace-nowrap">
+                                    <div x-show="editing" x-cloak class="inline-flex items-center justify-end gap-1.5">
+                                        <button type="submit" form="{{ $editFormId }}"
                                                 class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
                                             <i class="material-icons text-sm">check</i>
                                             <span>Save</span>
                                         </button>
                                         <button type="button" @click="editing = false"
-                                                class="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-slate-600 text-gray-600 dark:text-gray-300 text-xs font-medium hover:bg-gray-50 dark:hover:bg-slate-700 transition">
+                                                class="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-slate-600 text-gray-600 dark:text-gray-300 text-xs font-medium hover:bg-gray-50 dark:hover:bg-slate-700 transition">
                                             Cancel
                                         </button>
-                                    </form>
-                                </td>
+                                    </div>
 
-                                <td class="px-6 py-3.5">
-                                    @if($status->is_active)
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
-                                            Active
-                                        </span>
-                                    @else
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-600 dark:bg-slate-700 dark:text-gray-400">
-                                            Inactive
-                                        </span>
-                                    @endif
-                                </td>
-
-                                <td class="px-6 py-3.5 text-right whitespace-nowrap">
-                                    <div class="inline-flex items-center justify-end gap-1">
+                                    <div x-show="!editing" class="inline-flex items-center justify-end gap-1">
                                         <button
                                             type="button"
-                                            @click="editing = !editing"
-                                            :title="editing ? 'Close editor' : 'Edit status'"
-                                            :class="editing ? 'bg-blue-50 text-blue-600 dark:bg-blue-500/20 dark:text-blue-300' : 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/15'"
-                                            class="inline-flex items-center justify-center h-8 w-8 rounded-lg transition"
+                                            @click="editing = true"
+                                            title="Edit status"
+                                            class="inline-flex items-center justify-center h-8 w-8 rounded-lg text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/15 transition"
                                         >
-                                            <i class="material-icons text-lg" x-text="editing ? 'close' : 'edit'">edit</i>
+                                            <i class="material-icons text-lg">edit</i>
                                         </button>
 
                                         <form

@@ -14,6 +14,8 @@ class HeadTrackLog extends Model
     protected $fillable = [
         'head_track_id',
         'head_track_status_id',
+        'start_date',
+        'end_date',
         'time_start',
         'time_end',
         'is_cancel',
@@ -22,7 +24,9 @@ class HeadTrackLog extends Model
     protected function casts(): array
     {
         return [
-            'is_cancel' => 'boolean',
+            'start_date' => 'date',
+            'end_date'   => 'date',
+            'is_cancel'  => 'boolean',
         ];
     }
 

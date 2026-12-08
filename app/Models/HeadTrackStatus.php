@@ -13,6 +13,7 @@ class HeadTrackStatus extends Model
 
     protected $fillable = [
         'title',
+        'subtitle',
         'is_active',
     ];
 
