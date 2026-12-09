@@ -415,7 +415,10 @@ class HeadListController extends Controller
 
         $employees = $query->limit(15)->get()->map(fn ($e) => [
             'employee_number' => $e->employee_number,
-            'full_name' => $e->full_name,
+            'full_name' => mb_strtoupper(trim(implode(' ', array_filter([
+                trim((string) ($e->first_name ?? '')),
+                trim((string) ($e->last_name ?? '')),
+            ]))), 'UTF-8'),
             'position' => $e->position ?? '',
             'place_of_assignment' => $e->place_of_assignment ?? '',
             'department_id' => $e->department_id,

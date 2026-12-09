@@ -76,6 +76,7 @@ Route::middleware('auth')->group(function () {
 
     Route::resource('category', CategoryController::class);
     Route::resource('department', DepartmentController::class);
+    Route::get('/division/export', [DivisionController::class, 'export'])->name('division.export');
     Route::get('/division/template', [DivisionController::class, 'downloadTemplate'])->name('division.template');
     Route::post('/division/import', [DivisionController::class, 'import'])->name('division.import');
     Route::resource('division', DivisionController::class);

@@ -5,7 +5,7 @@
 @section('content')
 @php
     $headOptions = $heads->map(function ($h) {
-        $name = $h->employee?->full_name ?? ('Emp #' . $h->employee_number);
+        $name = $h->display_name;
         $dept = $h->department?->acronym ?: ($h->department?->title ?? '');
         $div = $h->division?->acronym ?: ($h->division?->title ?? '');
         $scope = $div ? ($dept . ' / ' . $div) : $dept;

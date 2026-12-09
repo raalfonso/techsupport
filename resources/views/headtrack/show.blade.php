@@ -5,7 +5,7 @@
 @section('content')
 @php
     $headItem = $headtrack->employee;
-    $empName  = $headItem?->employee?->full_name ?? ($headItem?->employee_number ? 'Emp #' . $headItem->employee_number : 'N/A');
+    $empName  = $headItem?->display_name ?? 'N/A';
     $empPos   = $headItem?->position ?? '';
     $empDept  = $headItem?->department?->title ?? $headItem?->department?->acronym ?? '';
     $empDiv   = $headItem?->division?->title ?? $headItem?->division?->acronym ?? '';

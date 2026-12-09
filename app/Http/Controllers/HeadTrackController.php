@@ -376,7 +376,7 @@ class HeadTrackController extends Controller
             $empId = $record->employee_id;
             if (!isset($headSummariesMap[$empId])) {
                 $headItem = $record->employee;
-                $name = $headItem?->employee?->full_name ?? ($headItem?->employee_number ? 'Emp #' . $headItem->employee_number : 'Head #' . $empId);
+                $name = $headItem?->display_name ?? ('Head #' . $empId);
                 $headSummariesMap[$empId] = [
                     'head_list_id'  => $empId,
                     'name'          => $name,
@@ -524,7 +524,7 @@ class HeadTrackController extends Controller
             $effective = $resolved['effective'];
             $upcoming = $resolved['upcoming'];
             $record = $effective['record'] ?? ($latestRecordByHeadId[$hid] ?? null);
-            $name = $head->employee?->full_name ?? ('Emp #' . $head->employee_number);
+            $name = $head->display_name;
 
             $statusTitle = $effective['status_title'] ?? null;
             $fallbackOnLeave = false;
@@ -731,19 +731,31 @@ class HeadTrackController extends Controller
     }
 
     /**
-     * Resolve (or create) the default "Present" status ID when no status is selected.
+     * Resolve (or create) the default status ID for a head from their head_list.place_of_assignment
+     * (e.g. "BTC" -> "At BTC", "At Main Office" -> "At Main Office", blank -> "Present").
      */
-    private function resolveDefaultPresentStatusId(): int
+    private function resolveDefaultStatusIdForHead(?HeadList $head, array &$cache = []): int
     {
-        $present = HeadTrackStatus::whereRaw('LOWER(title) = ?', ['present'])->first()
-            ?? HeadTrackStatus::whereRaw('LOWER(title) LIKE ?', ['%present%'])->first();
+        $place = trim((string) ($head?->place_of_assignment ?? ''));
 
-        if ($present) {
-            return (int) $present->id;
+        if ($place !== '') {
+            $title = preg_match('/^at\s+/i', $place) ? $place : 'At ' . $place;
+        } else {
+            $title = 'Present';
         }
 
-        return (int) HeadTrackStatus::create([
-            'title'     => 'Present',
+        $cacheKey = strtolower($title);
+        if (isset($cache[$cacheKey])) {
+            return $cache[$cacheKey];
+        }
+
+        $existing = HeadTrackStatus::whereRaw('LOWER(title) = ?', [$cacheKey])->first();
+        if ($existing) {
+            return $cache[$cacheKey] = (int) $existing->id;
+        }
+
+        return $cache[$cacheKey] = (int) HeadTrackStatus::create([
+            'title'     => $title,
             'is_active' => true,
         ])->id;
     }
@@ -788,23 +800,30 @@ class HeadTrackController extends Controller
             $this->authorizeHeadListId($headId);
         }
 
-        $resolvedStatusId = !empty($validated['head_track_status_id'])
+        $explicitStatusId = !empty($validated['head_track_status_id'])
             ? (int) $validated['head_track_status_id']
-            : $this->resolveDefaultPresentStatusId();
+            : null;
+        $headsById = $explicitStatusId === null
+            ? HeadList::whereIn('id', $employeeIds)->get()->keyBy('id')
+            : collect();
 
         $date = $validated['date'] ?? $validated['start_date'] ?? today()->toDateString();
         $timeStart = $validated['time_start'] ?: now()->format('H:i');
         $timeEnd = $validated['time_end'] ?: null;
 
-        DB::transaction(function () use ($employeeIds, $date, $resolvedStatusId, $isOfficialBusiness, $validated, $timeStart, $timeEnd) {
+        DB::transaction(function () use ($employeeIds, $date, $explicitStatusId, $headsById, $isOfficialBusiness, $validated, $timeStart, $timeEnd) {
+            $defaultStatusCache = [];
             foreach ($employeeIds as $headId) {
+                $headStatusId = $explicitStatusId
+                    ?? $this->resolveDefaultStatusIdForHead($headsById->get($headId), $defaultStatusCache);
+
                 $headTrack = HeadTrack::firstOrCreate([
                     'date'        => $date,
                     'employee_id' => $headId,
                 ]);
 
                 $headTrack->logs()->create([
-                    'head_track_status_id' => $resolvedStatusId,
+                    'head_track_status_id' => $headStatusId,
                     'start_date'           => $isOfficialBusiness ? null : ($validated['start_date'] ?? null),
                     'end_date'             => $isOfficialBusiness ? null : ($validated['end_date'] ?? null),
                     'time_start'           => $timeStart,
@@ -836,7 +855,7 @@ class HeadTrackController extends Controller
     }
 
     /**
-     * Store newly created head track record(s) and daily status log(s), defaulting to Present.
+     * Store newly created head track record(s) and daily status log(s), defaulting to Place of Assignment.
      */
     public function store(Request $request)
     {
@@ -875,24 +894,31 @@ class HeadTrackController extends Controller
             $this->authorizeHeadListId($headId);
         }
 
-        $resolvedStatusId = !empty($validated['head_track_status_id'])
+        $explicitStatusId = !empty($validated['head_track_status_id'])
             ? (int) $validated['head_track_status_id']
-            : $this->resolveDefaultPresentStatusId();
+            : null;
+        $headsById = $explicitStatusId === null
+            ? HeadList::whereIn('id', $employeeIds)->get()->keyBy('id')
+            : collect();
 
         $date = $validated['date'] ?? $validated['start_date'] ?? today()->toDateString();
         $timeStart = $validated['time_start'] ?: now()->format('H:i');
         $timeEnd = $validated['time_end'] ?: null;
 
-        $createdTracks = DB::transaction(function () use ($employeeIds, $date, $resolvedStatusId, $isOfficialBusiness, $validated, $timeStart, $timeEnd) {
+        $createdTracks = DB::transaction(function () use ($employeeIds, $date, $explicitStatusId, $headsById, $isOfficialBusiness, $validated, $timeStart, $timeEnd) {
             $tracks = [];
+            $defaultStatusCache = [];
             foreach ($employeeIds as $headId) {
+                $headStatusId = $explicitStatusId
+                    ?? $this->resolveDefaultStatusIdForHead($headsById->get($headId), $defaultStatusCache);
+
                 $headTrack = HeadTrack::firstOrCreate([
                     'date'        => $date,
                     'employee_id' => $headId,
                 ]);
 
                 $headTrack->logs()->create([
-                    'head_track_status_id' => $resolvedStatusId,
+                    'head_track_status_id' => $headStatusId,
                     'start_date'           => $isOfficialBusiness ? null : ($validated['start_date'] ?? null),
                     'end_date'             => $isOfficialBusiness ? null : ($validated['end_date'] ?? null),
                     'time_start'           => $timeStart,

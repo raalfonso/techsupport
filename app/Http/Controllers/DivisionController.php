@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\DivisionsExport;
 use App\Imports\DivisionsImport;
 use App\Models\Department;
 use App\Models\Division;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Maatwebsite\Excel\Excel as ExcelFormat;
 use Maatwebsite\Excel\Facades\Excel;
 
 class DivisionController extends Controller
@@ -136,6 +138,35 @@ class DivisionController extends Controller
         return redirect()
             ->route('division.index')
             ->with('success', 'Division deleted successfully.');
+    }
+
+    /**
+     * Export divisions (respecting active filters) as Excel (.xlsx) or CSV (.csv).
+     */
+    public function export(Request $request)
+    {
+        $format = strtolower((string) $request->query('format', 'xlsx'));
+        $filters = [
+            'search' => $request->query('search'),
+            'department_id' => $request->query('department_id'),
+            'status' => $request->query('status'),
+        ];
+
+        $timestamp = now()->format('Y-m-d_His');
+
+        if ($format === 'csv') {
+            return Excel::download(
+                new DivisionsExport($filters),
+                "divisions_{$timestamp}.csv",
+                ExcelFormat::CSV
+            );
+        }
+
+        return Excel::download(
+            new DivisionsExport($filters),
+            "divisions_{$timestamp}.xlsx",
+            ExcelFormat::XLSX
+        );
     }
 
     /**

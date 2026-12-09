@@ -55,10 +55,10 @@
             </div>
             <div class="min-w-0 ht-hide-collapsed">
                 <span class="block text-[17px] font-extrabold tracking-tight leading-tight truncate">
-                    <span class="text-gray-900 dark:text-white">head</span><span class="text-blue-600 dark:text-blue-400">Track</span>
+                    <span class="text-gray-900 dark:text-white">head</span><span class="text-blue-600 dark:text-blue-400">Count</span>
                 </span>
                 <span class="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-slate-400 truncate mt-0.5">
-                    Whereabouts Monitor
+                    <!-- Check-In Monitor -->
                 </span>
             </div>
         </a>

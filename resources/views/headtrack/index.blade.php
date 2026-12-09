@@ -1,6 +1,6 @@
 @extends('headtrack._layout')
 
-@section('title', 'Daily Whereabouts Check-in')
+@section('title', 'Daily Check-in')
 
 @section('content')
 @php
@@ -20,7 +20,7 @@
 
         $lower = strtolower($title);
 
-        if (str_contains($lower, 'office') || str_contains($lower, 'available') || str_contains($lower, 'on-site') || str_contains($lower, 'onsite') || str_contains($lower, 'present')) {
+        if (str_starts_with($lower, 'at ') || str_contains($lower, 'office') || str_contains($lower, 'available') || str_contains($lower, 'on-site') || str_contains($lower, 'onsite') || str_contains($lower, 'present') || str_contains($lower, 'place of assignment') || str_contains($lower, 'assignment')) {
             return [
                 'icon'       => 'apartment',
                 'iconBg'     => 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
@@ -146,7 +146,7 @@
     ];
 
     $headOptions = $heads->map(function ($h) {
-        $name = $h->employee?->full_name ?? ('Emp #' . $h->employee_number);
+        $name = $h->display_name;
         $position = $h->position ?? '';
         $department = $h->department?->acronym ?: ($h->department?->title ?? '');
         $departmentFull = $h->department?->title ?? $department;
@@ -240,7 +240,7 @@
     <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
             <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 dark:text-white">
-                Daily whereabouts check-in
+                Daily check-in
             </h1>
             <p class="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-2xl">
                 Select a head and log today's status. Switch between daily, weekly, monthly, or custom date range summaries.
@@ -407,7 +407,7 @@
             <div>
                 <h2 class="text-base sm:text-lg font-bold text-gray-900 dark:text-white flex flex-wrap items-center gap-2">
                     <i class="material-icons text-xl text-blue-600 dark:text-blue-400" aria-hidden="true">corporate_fare</i>
-                    <span>Department Scorecards</span>
+                    <span>Department Status</span>
                     <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
                         {{ $departmentScorecards->count() }}
                     </span>
@@ -419,7 +419,7 @@
                     @endif
                 </h2>
                 <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                    Left border updates automatically by date &amp; time (green = Present, red = On Leave, orange = Official Business, grey = No Log).
+                    Left border updates automatically by date &amp; time (green = Place of Assignment, red = On Leave, orange = Official Business, grey = No Log).
                 </p>
             </div>
 
@@ -501,8 +501,15 @@
                         $isUnlogged = $primaryStatus === null;
                         $cardMeta = $resolveStatusMeta($primaryStatus, $cardIdx);
 
-                        $oics = $card['oics'] ?? [];
-                        $divHeads = $card['division_heads'] ?? [];
+                        $primaryHeadId = $primaryHead['id'] ?? null;
+                        $oics = array_values(array_filter(
+                            $card['oics'] ?? [],
+                            fn ($o) => ($o['id'] ?? null) !== $primaryHeadId
+                        ));
+                        $divHeads = array_values(array_filter(
+                            $card['division_heads'] ?? [],
+                            fn ($d) => ($d['id'] ?? null) !== $primaryHeadId
+                        ));
 
                         $searchParts = [
                             $card['acronym'],
@@ -1186,7 +1193,7 @@
                             Status of the day
                         </label>
                         <span class="text-[11px] font-medium text-gray-500 dark:text-gray-400">
-                            Optional — defaults to <strong class="text-emerald-600 dark:text-emerald-400">Present</strong>
+                            Optional — defaults to <strong class="text-emerald-600 dark:text-emerald-400" x-text="defaultStatusLabel">Place of Assignment</strong>
                         </span>
                     </div>
 
@@ -1454,7 +1461,7 @@
                         @php
                             $track   = $checkin->headTrack;
                             $headItem = $track?->employee;
-                            $empName = $headItem?->employee?->full_name ?? ($headItem?->employee_number ? 'Emp #' . $headItem->employee_number : 'N/A');
+                            $empName = $headItem?->display_name ?? 'N/A';
                             $empPos  = $headItem?->position ?? '';
                             $deptStr = $headItem?->department?->acronym ?: ($headItem?->department?->title ?? '');
                             $divStr  = $headItem?->division?->acronym ?: ($headItem?->division?->title ?? '');
@@ -1627,7 +1634,7 @@
                         @foreach($headTracks as $idx => $record)
                             @php
                                 $headItem = $record->employee;
-                                $empName = $headItem?->employee?->full_name ?? ($headItem?->employee_number ? 'Emp #' . $headItem->employee_number : 'N/A');
+                                $empName = $headItem?->display_name ?? 'N/A';
                                 $empPos  = $headItem?->position ?? '';
                                 $deptStr = $headItem?->department?->acronym ?: ($headItem?->department?->title ?? '');
                                 $divStr  = $headItem?->division?->acronym ?: ($headItem?->division?->title ?? '');
@@ -1975,7 +1982,7 @@
 
             const lower = String(title).toLowerCase();
 
-            if (lower.includes('office') || lower.includes('available') || lower.includes('on-site') || lower.includes('onsite') || lower.includes('present')) {
+            if (lower.startsWith('at ') || lower.includes('office') || lower.includes('available') || lower.includes('on-site') || lower.includes('onsite') || lower.includes('present') || lower.includes('place of assignment') || lower.includes('assignment')) {
                 return {
                     iconBg: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
                     pill: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30',
@@ -2246,6 +2253,18 @@
 
             get selectedHeads() {
                 return this.heads.filter((h) => this.selectedEmployeeIds.includes(h.id));
+            },
+
+            get defaultStatusLabel() {
+                const selected = this.selectedHeads;
+                if (selected.length === 0) return 'At [Place of Assignment]';
+                const labels = Array.from(new Set(selected.map((h) => {
+                    const place = (h.place || '').trim();
+                    if (!place) return 'Present';
+                    return /^at\s+/i.test(place) ? place : `At ${place}`;
+                })));
+                if (labels.length === 1) return labels[0];
+                return `each head's Place of Assignment (e.g. ${labels[0]})`;
             },
 
             get filteredHeads() {

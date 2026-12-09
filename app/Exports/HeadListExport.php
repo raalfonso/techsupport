@@ -90,7 +90,7 @@ class HeadListExport implements FromCollection, WithHeadings, WithMapping, WithS
     {
         return [
             $head->employee_number,
-            $head->employee?->full_name ?? '',
+            $head->employee ? $head->display_name : '',
             $head->position,
             $head->department?->acronym ?: ($head->department?->title ?? ''),
             $head->division?->acronym ?: ($head->division?->title ?? ''),
