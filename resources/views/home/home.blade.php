@@ -396,7 +396,7 @@
                     ['title' => 'BCDA Survey Hub', 'desc' => 'Your gateway to sharing insights, giving feedback, and shaping the future of BCDA through quick and secure surveys.', 'url' => route('survey.checkLogin'), 'icon' => 'fa-solid fa-square-poll-vertical'],
                     ['title' => 'ITD Assets Maintenance', 'desc' => 'An IT asset management hub for tracking hardware, software licenses, and maintenance schedules to ensure timely updates and repairs.', 'url' => 'https://www.appsheet.com/start/98c13452-6136-41b8-bd56-72559f573536', 'icon' => 'fa-solid fa-screwdriver-wrench'],
                     ['title' => 'IT Request Personnel', 'desc' => 'A web-based system for managing and tracking IT personnel and technical support requests within the organization.', 'url' => route('request-personnel.index'), 'icon' => 'fa-solid fa-users-gear'],
-                    ['title' => 'headTrack', 'desc' => 'Head Availability and Monitoring System', 'url' => route('headtrack.index'), 'icon' => 'fa-solid fa-user-check'],
+                    ['title' => 'headCount', 'desc' => 'Head Availability and Monitoring System', 'url' => route('headtrack.index'), 'icon' => 'fa-solid fa-user-check'],
                 ] as $index => $project)
                 @php
                     $isEven = $index % 2 === 0;

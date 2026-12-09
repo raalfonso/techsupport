@@ -66,4 +66,24 @@ class HeadList extends Model
 
         return str_contains($pos, 'officer in charge') || $pos === 'oic';
     }
+
+    /**
+     * Format the head's display name in ALL CAPS using first name and last name only (without middle name).
+     */
+    public function getDisplayNameAttribute(): string
+    {
+        $emp = $this->employee;
+        if ($emp) {
+            $name = trim(implode(' ', array_filter([
+                trim((string) ($emp->first_name ?? '')),
+                trim((string) ($emp->last_name ?? '')),
+            ])));
+
+            if ($name !== '') {
+                return mb_strtoupper($name, 'UTF-8');
+            }
+        }
+
+        return $this->employee_number ? ('EMP #' . strtoupper((string) $this->employee_number)) : ('HEAD #' . $this->id);
+    }
 }

@@ -1,6 +1,11 @@
 <x-layout>
     @php
-        $hasFilters = request()->filled('search') || request()->filled('department_id') || request()->has('status') && request('status') !== '';
+        $hasFilters = request()->filled('search') || request()->filled('department_id') || (request()->has('status') && request('status') !== '');
+        $exportParams = array_filter([
+            'search' => request('search'),
+            'department_id' => request('department_id'),
+            'status' => request('status'),
+        ], fn ($v) => $v !== null && $v !== '');
     @endphp
 
     <style>
@@ -120,6 +125,97 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2.5">
+                <!-- Export Dropdown -->
+                <div x-data="{ open: false }" @keydown.escape.stop="open = false" class="relative">
+                    <button
+                        type="button"
+                        @click="open = !open"
+                        :aria-expanded="open.toString()"
+                        aria-haspopup="menu"
+                        class="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800 shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                    >
+                        <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                        </svg>
+                        <span>Export</span>
+                        <svg class="w-4 h-4 text-gray-400 transition-transform" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                        </svg>
+                    </button>
+
+                    <div
+                        x-show="open"
+                        x-cloak
+                        @click.outside="open = false"
+                        x-transition:enter="transition ease-out duration-150"
+                        x-transition:enter-start="opacity-0 scale-95"
+                        x-transition:enter-end="opacity-100 scale-100"
+                        x-transition:leave="transition ease-in duration-100"
+                        x-transition:leave-start="opacity-100 scale-100"
+                        x-transition:leave-end="opacity-0 scale-95"
+                        role="menu"
+                        class="absolute right-0 mt-2 w-64 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 shadow-xl py-1.5 z-30 origin-top-right"
+                    >
+                        <div class="px-3.5 py-1.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/40 border-b border-gray-100 dark:border-slate-800">
+                            Scope: Divisions{{ $hasFilters ? ' (filtered)' : ' (all)' }}
+                        </div>
+
+                        <a
+                            href="{{ route('division.export', array_merge($exportParams, ['format' => 'xlsx'])) }}"
+                            role="menuitem"
+                            @click="open = false"
+                            class="flex items-center gap-3 px-3.5 py-2.5 text-sm text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
+                        >
+                            <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 shrink-0">
+                                <i class="material-icons text-base" aria-hidden="true">table_view</i>
+                            </span>
+                            <div>
+                                <div class="font-semibold">Export as Excel</div>
+                                <div class="text-xs text-gray-500 dark:text-slate-400">.xlsx spreadsheet</div>
+                            </div>
+                        </a>
+
+                        <a
+                            href="{{ route('division.export', array_merge($exportParams, ['format' => 'csv'])) }}"
+                            role="menuitem"
+                            @click="open = false"
+                            class="flex items-center gap-3 px-3.5 py-2.5 text-sm text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
+                        >
+                            <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 shrink-0">
+                                <i class="material-icons text-base" aria-hidden="true">description</i>
+                            </span>
+                            <div>
+                                <div class="font-semibold">Export as CSV</div>
+                                <div class="text-xs text-gray-500 dark:text-slate-400">Re-importable .csv file</div>
+                            </div>
+                        </a>
+
+                        @if($hasFilters)
+                            <div class="my-1 border-t border-gray-100 dark:border-slate-800"></div>
+                            <a
+                                href="{{ route('division.export', ['format' => 'xlsx']) }}"
+                                role="menuitem"
+                                @click="open = false"
+                                class="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
+                            >
+                                <i class="material-icons text-sm text-gray-400" aria-hidden="true">layers</i>
+                                <span>Export All Divisions (.xlsx)</span>
+                            </a>
+                        @endif
+
+                        <div class="my-1 border-t border-gray-100 dark:border-slate-800"></div>
+                        <a
+                            href="{{ route('division.template') }}"
+                            role="menuitem"
+                            @click="open = false"
+                            class="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
+                        >
+                            <i class="material-icons text-sm text-gray-400" aria-hidden="true">file_download</i>
+                            <span>Download Import Template (.csv)</span>
+                        </a>
+                    </div>
+                </div>
+
                 <button
                     type="button"
                     id="open-import-division-modal"

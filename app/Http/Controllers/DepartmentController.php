@@ -2,30 +2,46 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Department;
 use App\Http\Requests\StoreDepartmentRequest;
 use App\Http\Requests\UpdateDepartmentRequest;
+use App\Models\Department;
+use App\Models\Division;
+use Illuminate\Http\Request;
 
 class DepartmentController extends Controller
 {
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
-        $query = Department::orderBy('id','asc');
-        
-        if (request('search')) {
-            $search = request('search');
-            $query->where(function($q) use ($search) {
+        $search = trim((string) $request->input('search', ''));
+        $status = $request->input('status');
+
+        $query = Department::withCount(['divisions', 'employees'])
+            ->orderBy('id', 'asc');
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
                 $q->where('title', 'like', '%' . $search . '%')
-                  ->orWhere('acronym', 'like', '%' . $search . '%');
+                    ->orWhere('acronym', 'like', '%' . $search . '%');
             });
         }
-        
+
+        if ($status === '1' || $status === '0') {
+            $query->where('active', (bool) $status);
+        }
+
         $departments = $query->paginate(10)->withQueryString();
 
-        return view('department.index',['departments' => $departments]);
+        $stats = [
+            'total' => Department::count(),
+            'active' => Department::where('active', true)->count(),
+            'inactive' => Department::where('active', false)->count(),
+            'divisions' => Division::count(),
+        ];
+
+        return view('department.index', compact('departments', 'stats'));
     }
 
     /**
@@ -33,7 +49,7 @@ class DepartmentController extends Controller
      */
     public function create()
     {
-        //
+        return view('department.create');
     }
 
     /**
@@ -41,9 +57,16 @@ class DepartmentController extends Controller
      */
     public function store(StoreDepartmentRequest $request)
     {
-        Department::create($request->validated());
-        
-        return redirect()->route('department.index')->with('success', 'Department created successfully.');
+        $validated = $request->validated();
+        $validated['active'] = $request->has('active')
+            ? $request->boolean('active')
+            : true;
+
+        Department::create($validated);
+
+        return redirect()
+            ->route('department.index')
+            ->with('success', 'Department created successfully.');
     }
 
     /**
@@ -51,7 +74,11 @@ class DepartmentController extends Controller
      */
     public function show(Department $department)
     {
-        //
+        $department->load([
+            'divisions' => fn ($q) => $q->orderBy('title', 'asc'),
+        ])->loadCount(['divisions', 'employees']);
+
+        return view('department.show', compact('department'));
     }
 
     /**
@@ -68,8 +95,10 @@ class DepartmentController extends Controller
     public function update(UpdateDepartmentRequest $request, Department $department)
     {
         $department->update($request->validated());
-        
-        return redirect()->route('department.index')->with('success', 'Department updated successfully.');
+
+        return redirect()
+            ->route('department.index')
+            ->with('success', 'Department updated successfully.');
     }
 
     /**
@@ -78,7 +107,9 @@ class DepartmentController extends Controller
     public function destroy(Department $department)
     {
         $department->delete();
-        
-        return redirect()->route('department.index')->with('success', 'Department deleted successfully.');
+
+        return redirect()
+            ->route('department.index')
+            ->with('success', 'Department deleted successfully.');
     }
 }

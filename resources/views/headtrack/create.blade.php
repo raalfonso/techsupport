@@ -7,7 +7,7 @@
     $resolveStatusMeta = function (string $title, int $index = 0): array {
         $lower = strtolower($title);
 
-        if (str_contains($lower, 'office') || str_contains($lower, 'available') || str_contains($lower, 'on-site') || str_contains($lower, 'onsite') || str_contains($lower, 'present')) {
+        if (str_starts_with($lower, 'at ') || str_contains($lower, 'office') || str_contains($lower, 'available') || str_contains($lower, 'on-site') || str_contains($lower, 'onsite') || str_contains($lower, 'present') || str_contains($lower, 'place of assignment') || str_contains($lower, 'assignment')) {
             return [
                 'icon'   => 'apartment',
                 'iconBg' => 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
@@ -72,7 +72,7 @@
     };
 
     $headOptions = $heads->map(function ($h) {
-        $name = $h->employee?->full_name ?? ('Emp #' . $h->employee_number);
+        $name = $h->display_name;
         $position = $h->position ?? '';
         $department = $h->department?->acronym ?: ($h->department?->title ?? '');
         $departmentFull = $h->department?->title ?? $department;
@@ -148,7 +148,7 @@
                 <span class="text-gray-800 dark:text-gray-200 font-semibold">Log Daily Status</span>
             </div>
             <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 dark:text-white">
-                Daily whereabouts check-in
+                Daily check-in
             </h1>
             <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
                 Select a head and record their status. Updates sync immediately to the dashboard.
@@ -408,7 +408,7 @@
                         Status of the day
                     </label>
                     <span class="text-[11px] font-medium text-gray-500 dark:text-gray-400">
-                        Optional — defaults to <strong class="text-emerald-600 dark:text-emerald-400">Present</strong>
+                        Optional — defaults to <strong class="text-emerald-600 dark:text-emerald-400" x-text="defaultStatusLabel">Place of Assignment</strong>
                     </span>
                 </div>
 
@@ -713,6 +713,18 @@
 
             get selectedHeads() {
                 return this.heads.filter((h) => this.selectedEmployeeIds.includes(h.id));
+            },
+
+            get defaultStatusLabel() {
+                const selected = this.selectedHeads;
+                if (selected.length === 0) return 'At [Place of Assignment]';
+                const labels = Array.from(new Set(selected.map((h) => {
+                    const place = (h.place || '').trim();
+                    if (!place) return 'Present';
+                    return /^at\s+/i.test(place) ? place : `At ${place}`;
+                })));
+                if (labels.length === 1) return labels[0];
+                return `each head's Place of Assignment (e.g. ${labels[0]})`;
             },
 
             get filteredHeads() {

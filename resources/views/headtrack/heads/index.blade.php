@@ -487,7 +487,7 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-slate-700/70 bg-white dark:bg-slate-800">
                     @forelse($heads as $head)
                         @php
-                            $empName = $head->employee?->full_name ?? "Employee #{$head->employee_number}";
+                            $empName = $head->display_name;
                             $initials = collect(explode(' ', trim($empName)))
                                 ->filter()
                                 ->take(2)
@@ -532,7 +532,7 @@
                                     @if($isOnLeave && count($coveringOics) > 0)
                                         <span class="inline-flex items-center gap-1 text-[11px] font-medium text-purple-700 dark:text-purple-300">
                                             <i class="material-icons text-xs" aria-hidden="true">supervisor_account</i>
-                                            OIC: {{ $coveringOics[0]->employee?->full_name ?? $coveringOics[0]->employee_number }}
+                                            OIC: {{ $coveringOics[0]->display_name }}
                                             @if(count($coveringOics) > 1)
                                                 (+{{ count($coveringOics) - 1 }})
                                             @endif
@@ -631,7 +631,7 @@
                                         @submit.prevent="$dispatch('open-confirm', {
                                             form: $el,
                                             title: 'Remove Record?',
-                                            message: @js('Are you sure you want to remove ' . $empName . ' (' . $head->position . ') from the head list?'),
+                                            message: @js('Are you sure you want to remove ' . strtoupper($empName) . ' (' . strtoupper($head->position) . ') from the head list?'),
                                             confirmText: 'Remove',
                                             variant: 'danger'
                                         })"
@@ -1284,8 +1284,9 @@
             };
 
             const pick = (emp) => {
+                const upperName = (emp.full_name || '').toUpperCase();
                 hiddenInput.value = emp.employee_number;
-                input.value = `${emp.full_name} (${emp.employee_number})`;
+                input.value = `${upperName} (${emp.employee_number})`;
                 setSelected(true);
                 closeDropdown();
                 if (typeof onSelect === 'function') {
@@ -1319,8 +1320,8 @@
                     top.className = 'flex items-center justify-between gap-2';
 
                     const nameEl = document.createElement('span');
-                    nameEl.className = 'text-sm font-semibold text-gray-900 dark:text-white truncate';
-                    nameEl.textContent = emp.full_name || '';
+                    nameEl.className = 'text-sm font-semibold text-gray-900 dark:text-white truncate uppercase';
+                    nameEl.textContent = (emp.full_name || '').toUpperCase();
 
                     const numEl = document.createElement('span');
                     numEl.className = 'text-[11px] font-mono text-gray-500 dark:text-gray-400 shrink-0';
