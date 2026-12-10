@@ -544,6 +544,8 @@ class HeadTrackController extends Controller
                     ->map(fn ($p) => strtoupper(mb_substr($p, 0, 1)))
                     ->implode('') ?: 'NA',
                 'position'          => $head->position,
+                'is_oic'            => $head->isOic(),
+                'division_id'       => $head->division_id ? (int) $head->division_id : null,
                 'division'          => $head->division?->acronym ?: ($head->division?->title ?? ''),
                 'division_full'     => $head->division?->title ?? '',
                 'place'             => $head->place_of_assignment ?? '',
@@ -570,11 +572,20 @@ class HeadTrackController extends Controller
                 $entries = $deptHeads->map($buildHeadEntry)->values();
 
                 $deptHead = $entries->first(fn ($e) => $e['position'] === HeadList::POSITION_DEPARTMENT_HEAD);
-                $oics = $entries->filter(fn ($e) => $e['position'] === HeadList::POSITION_OIC)->values();
-                $divHeads = $entries->filter(fn ($e) => $e['position'] === HeadList::POSITION_DIVISION_HEAD)->values();
 
-                // Left-side color follows the Department Head's status (falls back to OIC or first Division Head)
-                $primaryHead = $deptHead ?? $oics->first() ?? $divHeads->first();
+                // Separate department-level OICs (no division assigned) from division-level OICs (assigned to a division)
+                $deptOics = $entries->filter(fn ($e) => !empty($e['is_oic']) && empty($e['division_id']))->values();
+                $divOics  = $entries->filter(fn ($e) => !empty($e['is_oic']) && !empty($e['division_id']))->values();
+                $divOnlyHeads = $entries->filter(fn ($e) => $e['position'] === HeadList::POSITION_DIVISION_HEAD)->values();
+
+                // Combine Division Heads and Division-level OICs under Divisions (sorted by division, Head before OIC)
+                $divHeads = $divOnlyHeads
+                    ->concat($divOics)
+                    ->sortBy(fn ($e) => strtolower(($e['division'] ?: 'zzz') . '|' . (!empty($e['is_oic']) ? '1' : '0') . '|' . $e['name']))
+                    ->values();
+
+                // Left-side color follows the Department Head's status (falls back to Department OIC, then Division Head/OIC)
+                $primaryHead = $deptHead ?? $deptOics->first() ?? $divHeads->first();
                 $deptId = $dept?->id ?? $first?->department_id;
                 $canManage = $encoderDepartmentId === null || (int) $deptId === $encoderDepartmentId;
 
@@ -584,7 +595,7 @@ class HeadTrackController extends Controller
                     'title'           => $dept?->title ?? 'Unassigned Department',
                     'primary_head'    => $primaryHead,
                     'department_head' => $deptHead,
-                    'oics'            => $oics->all(),
+                    'oics'            => $deptOics->all(),
                     'division_heads'  => $divHeads->all(),
                     'primary_status'  => $primaryHead['status_title'] ?? null,
                     'logged_count'    => $entries->where('has_log', true)->count(),

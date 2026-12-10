@@ -415,7 +415,8 @@
             }
             foreach ($card['division_heads'] ?? [] as $d) {
                 if (($d['id'] ?? null) !== $primaryId) {
-                    $searchParts[] = ($d['name'] ?? '') . ' ' . ($d['division'] ?? '') . ' ' . ($d['division_full'] ?? '') . ' division head';
+                    $roleTag = !empty($d['is_oic']) ? 'oic officer in charge' : 'division head';
+                    $searchParts[] = ($d['name'] ?? '') . ' ' . ($d['division'] ?? '') . ' ' . ($d['division_full'] ?? '') . ' ' . $roleTag;
                 }
             }
 
@@ -804,26 +805,38 @@
                                 </div>
                             @endif
 
-                            {{-- Division Heads under this Department --}}
+                            {{-- Division Heads & Division OICs under this Department --}}
                             @if(count($divHeads) > 0)
                                 <div class="pt-2 border-t border-gray-100 dark:border-slate-700/70 space-y-1.5">
                                     <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-slate-500">
                                         Divisions ({{ count($divHeads) }})
                                     </p>
                                     @foreach($divHeads as $dIdx => $divHead)
-                                        @php $divMeta = $resolveStatusMeta($divHead['status_title'], $dIdx); @endphp
+                                        @php
+                                            $divMeta = $resolveStatusMeta($divHead['status_title'], $dIdx);
+                                            $isDivOic = !empty($divHead['is_oic']);
+                                            $divPos = $divHead['position'] ?? 'Division Head';
+                                            $matchRowClass = $isDivOic
+                                                ? 'rounded-lg bg-purple-50/90 dark:bg-purple-500/20 ring-1 ring-purple-400/50 px-2 py-1 -mx-2'
+                                                : 'rounded-lg bg-blue-50/90 dark:bg-blue-500/15 ring-1 ring-blue-400/50 px-2 py-1 -mx-2';
+                                        @endphp
                                         <div
                                             x-data="{ sched: @js($divHead['schedule'] ?? []), fbLeave: {{ !empty($divHead['fallback_on_leave']) ? 'true' : 'false' }} }"
-                                            @if($dIdx >= 2) x-show="showAllDivs || statusFilter !== 'all' || roleFilter === 'Division Head'" x-cloak @endif
-                                            :class="memberMatchesActiveFilter(sched, fbLeave, 'Division Head')
-                                                ? 'rounded-lg bg-blue-50/90 dark:bg-blue-500/15 ring-1 ring-blue-400/50 px-2 py-1 -mx-2'
-                                                : ''"
+                                            @if($dIdx >= 2) x-show="showAllDivs || statusFilter !== 'all' || roleFilter === 'Division Head' || roleFilter === 'Officer in Charge'" x-cloak @endif
+                                            :class="memberMatchesActiveFilter(sched, fbLeave, @js($divPos)) ? @js($matchRowClass) : ''"
                                             class="flex items-center justify-between gap-2 text-[11px] transition"
                                         >
                                             <div class="flex items-center gap-1.5 min-w-0">
                                                 <span class="h-2 w-2 rounded-full shrink-0" :class="evalSchedule(sched, fbLeave).meta.dot" aria-hidden="true"></span>
                                                 <span class="font-semibold text-gray-700 dark:text-gray-200 shrink-0">{{ $divHead['division'] ?: 'DIV' }}</span>
-                                                <span class="text-gray-500 dark:text-gray-400 truncate">{{ $divHead['name'] }}</span>
+                                                @if($isDivOic)
+                                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300 shrink-0" title="Division Officer in Charge">
+                                                        OIC
+                                                    </span>
+                                                @endif
+                                                <span class="text-gray-500 dark:text-gray-400 truncate" title="{{ $isDivOic ? 'OIC: ' : '' }}{{ $divHead['name'] }}">
+                                                    {{ $divHead['name'] }}
+                                                </span>
                                             </div>
                                             <span class="text-[10px] font-semibold text-gray-500 dark:text-gray-400 shrink-0" x-text="evalSchedule(sched, fbLeave).status || '—'">
                                                 {{ $divHead['status_title'] ?? '—' }}
@@ -833,7 +846,7 @@
                                     @if(count($divHeads) > 2)
                                         <button
                                             type="button"
-                                            x-show="statusFilter === 'all' && roleFilter !== 'Division Head'"
+                                            x-show="statusFilter === 'all' && roleFilter !== 'Division Head' && roleFilter !== 'Officer in Charge'"
                                             @click="showAllDivs = !showAllDivs"
                                             class="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                                         >
