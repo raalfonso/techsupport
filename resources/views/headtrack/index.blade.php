@@ -384,12 +384,49 @@
     @php
         $scorecardJsPayload = $departmentScorecards->map(function ($card, $idx) {
             $primary = $card['primary_head'];
+            $primaryId = $primary['id'] ?? null;
+
+            $memberMap = [];
+            foreach (array_filter([
+                $card['department_head'] ?? null,
+                ...($card['oics'] ?? []),
+                ...($card['division_heads'] ?? []),
+                $primary,
+            ]) as $m) {
+                if (isset($m['id']) && !isset($memberMap[$m['id']])) {
+                    $memberMap[$m['id']] = [
+                        'id'                => (int) $m['id'],
+                        'position'          => (string) ($m['position'] ?? ''),
+                        'schedule'          => $m['schedule'] ?? [],
+                        'fallback_on_leave' => (bool) ($m['fallback_on_leave'] ?? false),
+                    ];
+                }
+            }
+
+            $searchParts = [
+                $card['acronym'] ?? '',
+                $card['title'] ?? '',
+                $primary['name'] ?? '',
+            ];
+            foreach ($card['oics'] ?? [] as $o) {
+                if (($o['id'] ?? null) !== $primaryId) {
+                    $searchParts[] = ($o['name'] ?? '') . ' oic officer in charge';
+                }
+            }
+            foreach ($card['division_heads'] ?? [] as $d) {
+                if (($d['id'] ?? null) !== $primaryId) {
+                    $searchParts[] = ($d['name'] ?? '') . ' ' . ($d['division'] ?? '') . ' ' . ($d['division_full'] ?? '') . ' division head';
+                }
+            }
+
             return [
-                'idx'              => $idx,
-                'department_id'    => $card['department_id'],
-                'schedule'         => $primary['schedule'] ?? [],
-                'fallback_on_leave'=> (bool) ($primary['fallback_on_leave'] ?? false),
-                'initial_status'   => $card['primary_status'],
+                'idx'               => $idx,
+                'department_id'     => $card['department_id'],
+                'schedule'          => $primary['schedule'] ?? [],
+                'fallback_on_leave' => (bool) ($primary['fallback_on_leave'] ?? false),
+                'initial_status'    => $card['primary_status'],
+                'members'           => array_values($memberMap),
+                'haystack'          => strtolower(implode(' ', $searchParts)),
             ];
         })->values();
     @endphp
@@ -419,23 +456,65 @@
                     @endif
                 </h2>
                 <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                    Left border updates automatically by date &amp; time (green = Place of Assignment, red = On Leave, orange = Official Business, grey = No Log).
+                    Filter by role and status across Department Heads, Division Heads, and OICs (green = Place of Assignment, red = On Leave, orange = Official Business, grey = No Log).
                 </p>
             </div>
 
-            <div class="relative w-full sm:w-64 shrink-0">
-                <i class="material-icons text-base text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</i>
-                <input
-                    type="search"
-                    x-model.debounce.150ms="deptSearch"
-                    placeholder="Filter department or head..."
-                    aria-label="Filter department scorecards"
-                    class="w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 pl-9 pr-3 py-2 text-xs text-gray-900 dark:text-white placeholder-gray-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none shadow-sm transition"
-                >
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                {{-- Role Filter Segmented Switcher --}}
+                <div class="inline-flex items-center rounded-xl bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 p-1 text-[11px] font-semibold shadow-sm">
+                    <button
+                        type="button"
+                        @click="roleFilter = 'all'"
+                        :class="roleFilter === 'all' ? 'bg-gray-900 dark:bg-blue-600 text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-slate-700'"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition"
+                    >
+                        <span>All</span>
+                        <span class="text-[10px] opacity-80" x-text="totalRoleCounts().total"></span>
+                    </button>
+                    <button
+                        type="button"
+                        @click="roleFilter = 'Department Head'"
+                        :class="roleFilter === 'Department Head' ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-slate-700'"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition"
+                    >
+                        <span>Dept</span>
+                        <span class="text-[10px] opacity-80" x-text="totalRoleCounts().dept"></span>
+                    </button>
+                    <button
+                        type="button"
+                        @click="roleFilter = 'Division Head'"
+                        :class="roleFilter === 'Division Head' ? 'bg-indigo-600 text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-slate-700'"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition"
+                    >
+                        <span>Div</span>
+                        <span class="text-[10px] opacity-80" x-text="totalRoleCounts().div"></span>
+                    </button>
+                    <button
+                        type="button"
+                        @click="roleFilter = 'Officer in Charge'"
+                        :class="roleFilter === 'Officer in Charge' ? 'bg-purple-600 text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-slate-700'"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition"
+                    >
+                        <span>OIC</span>
+                        <span class="text-[10px] opacity-80" x-text="totalRoleCounts().oic"></span>
+                    </button>
+                </div>
+
+                <div class="relative w-full sm:w-60 shrink-0">
+                    <i class="material-icons text-base text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</i>
+                    <input
+                        type="search"
+                        x-model.debounce.150ms="deptSearch"
+                        placeholder="Filter department, division, or head..."
+                        aria-label="Filter department scorecards"
+                        class="w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 pl-9 pr-3 py-2 text-xs text-gray-900 dark:text-white placeholder-gray-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none shadow-sm transition"
+                    >
+                </div>
             </div>
         </div>
 
-        {{-- Interactive Status Filter Pills & Color Legend (Live Counts) --}}
+        {{-- Interactive Status Filter Pills & Color Legend (Live Counts across Dept Heads, Division Heads & OICs) --}}
         <div class="flex flex-wrap items-center gap-2">
             <button
                 type="button"
@@ -443,12 +522,19 @@
                 :class="statusFilter === 'all'
                     ? 'bg-gray-900 dark:bg-blue-600 text-white border-transparent shadow-sm'
                     : 'bg-white dark:bg-slate-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700'"
+                :title="formatRoleTooltip(roleBreakdownByStatus('all'))"
                 class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition"
             >
                 <span>All Departments</span>
                 <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-black/10 dark:bg-white/15">
                     {{ $departmentScorecards->count() }}
                 </span>
+                <span
+                    x-show="roleBreakdownByStatus('all').total > 0"
+                    class="hidden sm:inline-flex items-center gap-1 pl-1 ml-0.5 border-l text-[10px] font-medium"
+                    :class="statusFilter === 'all' ? 'border-white/25 text-white/85' : 'border-gray-200 dark:border-slate-700 text-gray-500 dark:text-gray-400'"
+                    x-text="formatRoleCompact(roleBreakdownByStatus('all'))"
+                ></span>
             </button>
 
             @foreach($statuses as $idx => $status)
@@ -462,32 +548,102 @@
                     :class="statusFilter === @js($statusKey)
                         ? 'ring-2 ring-blue-500/30 border-blue-500 dark:border-blue-400 bg-white dark:bg-slate-800 text-gray-900 dark:text-white shadow-sm'
                         : 'bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700'"
-                    class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition"
+                    :title="formatRoleTooltip(roleBreakdownByStatus(@js($statusKey)))"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition"
                 >
                     <span class="h-2.5 w-2.5 rounded-full shrink-0 {{ $meta['dot'] }}" aria-hidden="true"></span>
                     <span>{{ $status->title }}</span>
                     <span
                         class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
-                        x-text="countByStatus(@js($statusKey))"
+                        x-text="roleBreakdownByStatus(@js($statusKey)).total"
                     >0</span>
+                    <template x-if="roleBreakdownByStatus(@js($statusKey)).total > 0">
+                        <span class="inline-flex items-center gap-1 pl-1.5 ml-0.5 border-l border-gray-200 dark:border-slate-700 text-[10px] font-semibold">
+                            <span
+                                x-show="roleBreakdownByStatus(@js($statusKey)).dept > 0"
+                                class="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300"
+                                x-text="roleBreakdownByStatus(@js($statusKey)).dept + ' Dept'"
+                            ></span>
+                            <span
+                                x-show="roleBreakdownByStatus(@js($statusKey)).div > 0"
+                                class="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
+                                x-text="roleBreakdownByStatus(@js($statusKey)).div + ' Div'"
+                            ></span>
+                            <span
+                                x-show="roleBreakdownByStatus(@js($statusKey)).oic > 0"
+                                class="px-1.5 py-0.5 rounded bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300"
+                                x-text="roleBreakdownByStatus(@js($statusKey)).oic + ' OIC'"
+                            ></span>
+                        </span>
+                    </template>
                 </button>
             @endforeach
 
             <button
                 type="button"
-                x-show="countByStatus('__unlogged__') > 0"
+                x-show="roleBreakdownByStatus('__unlogged__').total > 0"
                 @click="statusFilter = statusFilter === '__unlogged__' ? 'all' : '__unlogged__'"
                 :class="statusFilter === '__unlogged__'
                     ? 'ring-2 ring-blue-500/30 border-blue-500 dark:border-blue-400 bg-white dark:bg-slate-800 text-gray-900 dark:text-white shadow-sm'
                     : 'bg-white dark:bg-slate-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700'"
-                class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition"
+                :title="formatRoleTooltip(roleBreakdownByStatus('__unlogged__'))"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition"
             >
                 <span class="h-2.5 w-2.5 rounded-full shrink-0 bg-gray-400 dark:bg-slate-500" aria-hidden="true"></span>
                 <span>No Log</span>
                 <span
                     class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-slate-300"
-                    x-text="countByStatus('__unlogged__')"
+                    x-text="roleBreakdownByStatus('__unlogged__').total"
                 >0</span>
+                <template x-if="roleBreakdownByStatus('__unlogged__').total > 0">
+                    <span class="inline-flex items-center gap-1 pl-1.5 ml-0.5 border-l border-gray-200 dark:border-slate-700 text-[10px] font-semibold">
+                        <span
+                            x-show="roleBreakdownByStatus('__unlogged__').dept > 0"
+                            class="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300"
+                            x-text="roleBreakdownByStatus('__unlogged__').dept + ' Dept'"
+                        ></span>
+                        <span
+                            x-show="roleBreakdownByStatus('__unlogged__').div > 0"
+                            class="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
+                            x-text="roleBreakdownByStatus('__unlogged__').div + ' Div'"
+                        ></span>
+                        <span
+                            x-show="roleBreakdownByStatus('__unlogged__').oic > 0"
+                            class="px-1.5 py-0.5 rounded bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300"
+                            x-text="roleBreakdownByStatus('__unlogged__').oic + ' OIC'"
+                        ></span>
+                    </span>
+                </template>
+            </button>
+        </div>
+
+        {{-- Active Filter Summary Bar --}}
+        <div
+            x-show="hasActiveFilters"
+            x-cloak
+            class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-200/70 dark:border-blue-500/25 px-3.5 py-2 text-xs text-blue-900 dark:text-blue-200"
+        >
+            <div class="flex flex-wrap items-center gap-1.5">
+                <i class="material-icons text-sm text-blue-600 dark:text-blue-400" aria-hidden="true">filter_list</i>
+                <span>
+                    Showing <strong x-text="visibleDepartmentCount()"></strong>
+                    <span x-text="visibleDepartmentCount() === 1 ? 'department' : 'departments'"></span>
+                </span>
+                <span x-show="roleFilter !== 'all'">
+                    &middot; Role: <strong x-text="roleFilter"></strong>
+                </span>
+                <span x-show="statusFilter !== 'all'">
+                    &middot; Status: <strong x-text="statusFilter === '__unlogged__' ? 'No Log' : statusFilter" class="capitalize"></strong>
+                    (<span x-text="formatRoleTooltip(roleBreakdownByStatus(statusFilter))"></span>)
+                </span>
+            </div>
+            <button
+                type="button"
+                @click="resetFilters()"
+                class="inline-flex items-center gap-1 font-semibold text-blue-700 dark:text-blue-300 hover:underline"
+            >
+                <i class="material-icons text-sm" aria-hidden="true">close</i>
+                <span>Reset filters</span>
             </button>
         </div>
 
@@ -510,25 +666,11 @@
                             $card['division_heads'] ?? [],
                             fn ($d) => ($d['id'] ?? null) !== $primaryHeadId
                         ));
-
-                        $searchParts = [
-                            $card['acronym'],
-                            $card['title'],
-                            $primaryHead['name'] ?? '',
-                            $primaryStatus ?? 'no log not logged',
-                        ];
-                        foreach ($oics as $o) {
-                            $searchParts[] = $o['name'];
-                        }
-                        foreach ($divHeads as $d) {
-                            $searchParts[] = $d['name'] . ' ' . $d['division'] . ' ' . $d['division_full'];
-                        }
-                        $cardHaystack = strtolower(implode(' ', $searchParts));
                     @endphp
 
                     <div
                         x-data="{ showAllDivs: false }"
-                        x-show="(statusFilter === 'all' || statusFilter === liveCard({{ $cardIdx }}).statusKey) && (!deptSearch.trim() || (@js($cardHaystack) + ' ' + liveCard({{ $cardIdx }}).statusLower).includes(deptSearch.trim().toLowerCase()))"
+                        x-show="cardVisible({{ $cardIdx }})"
                         :class="[
                             liveCard({{ $cardIdx }}).isUnlogged
                                 ? 'bg-gray-50/90 dark:bg-slate-800/60 border-gray-200 dark:border-slate-700/80'
@@ -639,7 +781,10 @@
                                         @php $oicMeta = $resolveStatusMeta($oic['status_title']); @endphp
                                         <div
                                             x-data="{ sched: @js($oic['schedule'] ?? []), fbLeave: {{ !empty($oic['fallback_on_leave']) ? 'true' : 'false' }} }"
-                                            class="flex items-center justify-between gap-2 rounded-lg bg-purple-50/70 dark:bg-purple-500/10 border border-purple-200/60 dark:border-purple-500/20 px-2.5 py-1.5 text-[11px]"
+                                            :class="memberMatchesActiveFilter(sched, fbLeave, 'Officer in Charge')
+                                                ? 'ring-2 ring-purple-500/40 bg-purple-100/80 dark:bg-purple-500/25 border-purple-400 dark:border-purple-400'
+                                                : 'bg-purple-50/70 dark:bg-purple-500/10 border-purple-200/60 dark:border-purple-500/20'"
+                                            class="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] transition"
                                         >
                                             <div class="flex items-center gap-1.5 min-w-0">
                                                 <i class="material-icons text-xs text-purple-600 dark:text-purple-400 shrink-0" aria-hidden="true">supervisor_account</i>
@@ -669,8 +814,11 @@
                                         @php $divMeta = $resolveStatusMeta($divHead['status_title'], $dIdx); @endphp
                                         <div
                                             x-data="{ sched: @js($divHead['schedule'] ?? []), fbLeave: {{ !empty($divHead['fallback_on_leave']) ? 'true' : 'false' }} }"
-                                            @if($dIdx >= 2) x-show="showAllDivs" x-cloak @endif
-                                            class="flex items-center justify-between gap-2 text-[11px]"
+                                            @if($dIdx >= 2) x-show="showAllDivs || statusFilter !== 'all' || roleFilter === 'Division Head'" x-cloak @endif
+                                            :class="memberMatchesActiveFilter(sched, fbLeave, 'Division Head')
+                                                ? 'rounded-lg bg-blue-50/90 dark:bg-blue-500/15 ring-1 ring-blue-400/50 px-2 py-1 -mx-2'
+                                                : ''"
+                                            class="flex items-center justify-between gap-2 text-[11px] transition"
                                         >
                                             <div class="flex items-center gap-1.5 min-w-0">
                                                 <span class="h-2 w-2 rounded-full shrink-0" :class="evalSchedule(sched, fbLeave).meta.dot" aria-hidden="true"></span>
@@ -685,6 +833,7 @@
                                     @if(count($divHeads) > 2)
                                         <button
                                             type="button"
+                                            x-show="statusFilter === 'all' && roleFilter !== 'Division Head'"
                                             @click="showAllDivs = !showAllDivs"
                                             class="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                                         >
@@ -727,6 +876,24 @@
                         </div>
                     </div>
                 @endforeach
+            </div>
+
+            {{-- Empty state when filters match zero departments --}}
+            <div
+                x-show="visibleDepartmentCount() === 0"
+                x-cloak
+                class="rounded-2xl bg-white dark:bg-slate-800 border border-dashed border-gray-300 dark:border-slate-700 p-8 text-center space-y-2"
+            >
+                <p class="text-sm font-semibold text-gray-700 dark:text-gray-200">No departments match the current filters.</p>
+                <p class="text-xs text-gray-500 dark:text-gray-400">Try clearing the status, role, or search filter.</p>
+                <button
+                    type="button"
+                    @click="resetFilters()"
+                    class="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
+                >
+                    <i class="material-icons text-sm" aria-hidden="true">restart_alt</i>
+                    <span>Reset filters</span>
+                </button>
             </div>
         @else
             <div class="rounded-2xl bg-white dark:bg-slate-800 border border-dashed border-gray-300 dark:border-slate-700 p-8 text-center text-sm text-gray-500 dark:text-gray-400">
@@ -2119,6 +2286,7 @@
             cards: Array.isArray(cards) ? cards : [],
             deptSearch: '',
             statusFilter: 'all',
+            roleFilter: 'all',
             timerId: null,
 
             startClock() {
@@ -2143,8 +2311,29 @@
                 return `${yyyy}-${mm}-${dd}`;
             },
 
+            get hasActiveFilters() {
+                return this.statusFilter !== 'all' || this.roleFilter !== 'all' || this.deptSearch.trim() !== '';
+            },
+
+            resetFilters() {
+                this.statusFilter = 'all';
+                this.roleFilter = 'all';
+                this.deptSearch = '';
+            },
+
             evalSchedule(schedule, fallbackOnLeave = false) {
                 return resolveAtTime(schedule, this.nowMs, this.activeDateStr, fallbackOnLeave);
+            },
+
+            memberStatusKey(member) {
+                const res = resolveAtTime(member.schedule, this.nowMs, this.activeDateStr, member.fallback_on_leave);
+                return res.status ? res.status.toLowerCase() : '__unlogged__';
+            },
+
+            scopedMembers(card) {
+                const list = Array.isArray(card?.members) ? card.members : [];
+                if (this.roleFilter === 'all') return list;
+                return list.filter((m) => m.position === this.roleFilter);
             },
 
             liveCard(idx) {
@@ -2177,12 +2366,100 @@
                 };
             },
 
-            countByStatus(key) {
+            totalRoleCounts() {
+                const counts = { total: 0, dept: 0, div: 0, oic: 0 };
+                for (let i = 0; i < this.cards.length; i++) {
+                    const members = Array.isArray(this.cards[i].members) ? this.cards[i].members : [];
+                    for (let j = 0; j < members.length; j++) {
+                        const pos = members[j].position;
+                        counts.total++;
+                        if (pos === 'Department Head') counts.dept++;
+                        else if (pos === 'Division Head') counts.div++;
+                        else if (pos === 'Officer in Charge') counts.oic++;
+                    }
+                }
+                return counts;
+            },
+
+            roleBreakdownByStatus(key) {
+                const counts = { total: 0, dept: 0, div: 0, oic: 0, other: 0 };
+                for (let i = 0; i < this.cards.length; i++) {
+                    const members = this.scopedMembers(this.cards[i]);
+                    for (let j = 0; j < members.length; j++) {
+                        const m = members[j];
+                        if (key === 'all' || this.memberStatusKey(m) === key) {
+                            counts.total++;
+                            if (m.position === 'Department Head') counts.dept++;
+                            else if (m.position === 'Division Head') counts.div++;
+                            else if (m.position === 'Officer in Charge') counts.oic++;
+                            else counts.other++;
+                        }
+                    }
+                }
+                return counts;
+            },
+
+            formatRoleCompact(counts) {
+                const parts = [];
+                if (counts.dept > 0) parts.push(`${counts.dept} Dept`);
+                if (counts.div > 0) parts.push(`${counts.div} Div`);
+                if (counts.oic > 0) parts.push(`${counts.oic} OIC`);
+                return parts.join(' · ');
+            },
+
+            formatRoleTooltip(counts) {
+                const parts = [];
+                if (counts.dept > 0) parts.push(`${counts.dept} Dept ${counts.dept === 1 ? 'Head' : 'Heads'}`);
+                if (counts.div > 0) parts.push(`${counts.div} Division ${counts.div === 1 ? 'Head' : 'Heads'}`);
+                if (counts.oic > 0) parts.push(`${counts.oic} ${counts.oic === 1 ? 'OIC' : 'OICs'}`);
+                return parts.length > 0 ? parts.join(', ') : '0 heads';
+            },
+
+            memberMatchesActiveFilter(schedule, fallbackOnLeave, position) {
+                if (this.statusFilter === 'all') return false;
+                if (this.roleFilter !== 'all' && this.roleFilter !== position) return false;
+                const res = resolveAtTime(schedule, this.nowMs, this.activeDateStr, fallbackOnLeave);
+                const key = res.status ? res.status.toLowerCase() : '__unlogged__';
+                return key === this.statusFilter;
+            },
+
+            cardVisible(idx) {
+                const card = this.cards[idx];
+                if (!card) return false;
+
+                const members = this.scopedMembers(card);
+                if (this.roleFilter !== 'all' && members.length === 0) {
+                    return false;
+                }
+
+                if (this.statusFilter !== 'all') {
+                    const hasMatchingMember = members.some((m) => this.memberStatusKey(m) === this.statusFilter);
+                    if (!hasMatchingMember) return false;
+                }
+
+                const q = this.deptSearch.trim().toLowerCase();
+                if (!q) return true;
+
+                const liveStatuses = (Array.isArray(card.members) ? card.members : [])
+                    .map((m) => {
+                        const res = resolveAtTime(m.schedule, this.nowMs, this.activeDateStr, m.fallback_on_leave);
+                        return res.status ? res.status.toLowerCase() : 'no log not logged';
+                    })
+                    .join(' ');
+
+                return `${card.haystack || ''} ${liveStatuses}`.includes(q);
+            },
+
+            visibleDepartmentCount() {
                 let total = 0;
                 for (let i = 0; i < this.cards.length; i++) {
-                    if (this.liveCard(i).statusKey === key) total++;
+                    if (this.cardVisible(i)) total++;
                 }
                 return total;
+            },
+
+            countByStatus(key) {
+                return this.roleBreakdownByStatus(key).total;
             },
         };
     }

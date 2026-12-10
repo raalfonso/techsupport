@@ -11,6 +11,7 @@ return new class extends Migration
      */
     public function up(): void
     {
+         if (!empty($foreignKeys)) {
         Schema::table('head_track', function (Blueprint $table) {
             $table->dropForeign(['employee_id']);
             $table->foreign('employee_id')
@@ -18,6 +19,7 @@ return new class extends Migration
                 ->on('head_list')
                 ->cascadeOnDelete();
         });
+        }
     }
 
     /**
