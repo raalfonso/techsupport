@@ -2251,6 +2251,12 @@
             return fallbacks[Math.abs(hash) % fallbacks.length];
         };
 
+        const isOfficialBusinessStatus = (title) => {
+            if (!title) return false;
+            const lower = String(title).toLowerCase();
+            return !lower.includes('leave') && !lower.includes('foreign') && (lower.includes('official') || lower.includes('business'));
+        };
+
         const resolveAtTime = (schedule, nowMs, activeDateStr, fallbackOnLeave) => {
             const list = Array.isArray(schedule) ? schedule : [];
 
@@ -2276,18 +2282,29 @@
             const upcoming = upcomingList[0] || null;
 
             let status = effective ? effective.status_title : null;
-            let detail = effective ? (effective.detail_text || '') : '';
+            let detail = '';
+            if (effective && effective.detail_text) {
+                // Only display time details when the status is On Official Business (keep date ranges for Leave/Foreign Travel)
+                if (effective.is_range || isOfficialBusinessStatus(status)) {
+                    detail = effective.detail_text;
+                }
+            }
 
             if (!status && fallbackOnLeave) {
                 status = 'On Leave';
                 detail = 'Marked On Leave';
             }
 
+            const upcomingTitle = upcoming ? upcoming.status_title : '';
+            const upcomingTime = (upcoming && (upcoming.is_range || isOfficialBusinessStatus(upcomingTitle)))
+                ? (upcoming.start_label || '')
+                : '';
+
             return {
                 status,
                 detail,
-                upcomingTitle: upcoming ? upcoming.status_title : '',
-                upcomingTime: upcoming ? upcoming.start_label : '',
+                upcomingTitle,
+                upcomingTime,
                 meta: resolveMetaJs(status),
             };
         };

@@ -180,12 +180,18 @@ class HeadTrackController extends Controller
                 $endAt = $startAt->copy()->endOfDay();
             }
 
+            $statusTitleText = $log->status?->title ?? 'Updated';
+            $statusLower = strtolower($statusTitleText);
+            $isOfficialBusinessLog = !str_contains($statusLower, 'leave')
+                && !str_contains($statusLower, 'foreign')
+                && (str_contains($statusLower, 'official') || str_contains($statusLower, 'business'));
+
             $detailText = null;
             if ($isRange) {
                 $detailText = $log->start_date->isSameDay($log->end_date)
                     ? $log->start_date->format('M d, Y')
                     : $log->start_date->format('M d') . ' – ' . $log->end_date->format('M d, Y');
-            } elseif ($log->time_start) {
+            } elseif ($isOfficialBusinessLog && $log->time_start) {
                 $detailText = Carbon::parse($log->time_start)->format('h:i A');
                 if ($log->time_end) {
                     $detailText .= ' – ' . Carbon::parse($log->time_end)->format('h:i A');
@@ -197,17 +203,18 @@ class HeadTrackController extends Controller
                 'record'        => $record,
                 'id'            => (int) $log->id,
                 'status_id'     => (int) $log->head_track_status_id,
-                'status_title'  => $log->status?->title ?? 'Updated',
+                'status_title'  => $statusTitleText,
                 'start_at'      => $startAt,
                 'end_at'        => $endAt,
                 'start_ms'      => $startAt->getTimestampMs(),
                 'end_ms'        => $endAt->getTimestampMs(),
                 'has_end'       => !empty($log->time_end),
+                'is_range'      => $isRange,
                 'date_str'      => $startDateStr,
                 'detail_text'   => $detailText,
-                'start_label'   => $log->time_start
+                'start_label'   => ($isOfficialBusinessLog && $log->time_start)
                     ? Carbon::parse($log->time_start)->format('h:i A')
-                    : $startAt->format('M d'),
+                    : ($isRange ? $startAt->format('M d') : ''),
             ];
         }
 
@@ -254,6 +261,7 @@ class HeadTrackController extends Controller
             'start_ms'     => $item['start_ms'],
             'end_ms'       => $item['end_ms'],
             'has_end'      => $item['has_end'],
+            'is_range'     => $item['is_range'],
             'date_str'     => $item['date_str'],
             'detail_text'  => $item['detail_text'],
             'start_label'  => $item['start_label'],
