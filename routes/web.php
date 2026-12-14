@@ -179,10 +179,10 @@ Route::middleware('auth')->group(function () {
     // Meeting Attendee Routes
     Route::resource('meeting-attendees', App\Http\Controllers\MeetingAttendeeController::class);
 
-    // Head Track Routes (restricted to head_track_admin and head_track_encoder)
+    // Head Track Routes (restricted to head_track_admin, head_track_encoder, and head_track_encoder_gad)
     Route::prefix('headtrack')
         ->name('headtrack.')
-        ->middleware('level:head_track_admin,head_track_encoder')
+        ->middleware('level:head_track_admin,head_track_encoder,head_track_encoder_gad')
         ->group(function () {
             Route::get('/', [HeadTrackController::class, 'index'])->name('index');
             Route::post('/quick-checkin', [HeadTrackController::class, 'quickCheckin'])->name('quick-checkin');

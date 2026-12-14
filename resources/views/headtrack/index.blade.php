@@ -354,7 +354,16 @@
                 <i class="material-icons text-sm">calendar_month</i>
                 <span>{{ $rangeLabel }}</span>
             </span>
-            @if(!empty($scopedDepartment))
+            @if(isset($scopedDepartments) && $scopedDepartments->count() > 0)
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-700/80 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-600">
+                    <i class="material-icons text-sm text-slate-500 dark:text-slate-400">apartment</i>
+                    <span>
+                        {{ $scopedDepartments->count() === 1
+                            ? ($scopedDepartments->first()->title ?? $scopedDepartments->first()->acronym)
+                            : $scopedDepartments->map(fn ($d) => $d->acronym ?: $d->title)->implode(' & ') }}
+                    </span>
+                </span>
+            @elseif(!empty($scopedDepartment))
                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-700/80 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-600">
                     <i class="material-icons text-sm text-slate-500 dark:text-slate-400">apartment</i>
                     <span>{{ $scopedDepartment->title ?? $scopedDepartment->acronym }}</span>

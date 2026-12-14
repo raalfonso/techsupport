@@ -26,10 +26,17 @@ class HeadTrackController extends Controller
     }
 
     /**
-     * Resolve the department ID for a department-scoped head_track_encoder.
-     * Returns null for head_track_admin (unscoped), or -1 if an encoder has no department (fail-closed).
+     * Resolve the allowed department IDs for a scoped encoder.
+     *
+     * - Returns null for head_track_admin (unscoped: full access to all departments).
+     * - Users with head_track_encoder_gad can manage OEVP and GAD departments
+     *   (plus their own department if they also hold head_track_encoder).
+     * - Standard head_track_encoder users are scoped to their own department.
+     * - Returns an empty array [] when no matching department is found (fail-closed).
+     *
+     * @return array<int>|null
      */
-    private function encoderDepartmentId(): ?int
+    private function encoderDepartmentIds(): ?array
     {
         if ($this->isHeadTrackAdmin()) {
             return null;
@@ -37,41 +44,69 @@ class HeadTrackController extends Controller
 
         $user = auth()->user();
         if (!$user) {
-            return -1;
+            return [];
         }
 
-        $user->loadMissing(['masterlist', 'surveyEmployee']);
+        $roles = $user->authAssignments()
+            ->whereIn('item_name', ['head_track_encoder', 'head_track_encoder_gad'])
+            ->pluck('item_name')
+            ->all();
 
-        $departmentId = $user->masterlist?->department_id
-            ?? $user->surveyEmployee?->department_id;
+        $departmentIds = [];
 
-        return $departmentId ? (int) $departmentId : -1;
+        if (in_array('head_track_encoder_gad', $roles, true)) {
+            $gadOevpIds = Department::query()
+                ->where(function ($q) {
+                    $q->whereRaw('UPPER(TRIM(acronym)) IN (?, ?)', ['OEVP', 'GAD'])
+                        ->orWhereRaw('UPPER(TRIM(title)) IN (?, ?)', ['OEVP', 'GAD'])
+                        ->orWhereRaw('LOWER(title) LIKE ?', ['%office of the executive vice president%'])
+                        ->orWhereRaw('LOWER(title) LIKE ?', ['%gender and development%']);
+                })
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            $departmentIds = array_merge($departmentIds, $gadOevpIds);
+        }
+
+        if (in_array('head_track_encoder', $roles, true) || empty($roles)) {
+            $user->loadMissing(['masterlist', 'surveyEmployee']);
+
+            $ownDepartmentId = $user->masterlist?->department_id
+                ?? $user->surveyEmployee?->department_id;
+
+            if ($ownDepartmentId) {
+                $departmentIds[] = (int) $ownDepartmentId;
+            }
+        }
+
+        return array_values(array_unique(array_filter($departmentIds, fn ($id) => $id > 0)));
     }
 
     /**
-     * Restrict a HeadList query to the encoder's department when applicable.
+     * Restrict a HeadList query to the encoder's allowed department(s) when applicable.
      */
-    private function scopeHeadListQuery($query, ?int $departmentId)
+    private function scopeHeadListQuery($query, ?array $departmentIds)
     {
-        if ($departmentId === null) {
+        if ($departmentIds === null) {
             return $query;
         }
 
-        if ($departmentId === -1) {
+        if (empty($departmentIds)) {
             return $query->whereRaw('1 = 0');
         }
 
-        return $query->where('department_id', $departmentId);
+        return $query->whereIn('department_id', $departmentIds);
     }
 
     /**
      * Build the ordered selectable HeadList collection for check-in forms.
      */
-    private function getSelectableHeads(?int $departmentId, ?int $includeId = null)
+    private function getSelectableHeads(?array $departmentIds, ?int $includeId = null)
     {
         $query = $this->scopeHeadListQuery(
             HeadList::with(['employee', 'department', 'division']),
-            $departmentId
+            $departmentIds
         );
 
         $query->where(function ($q) use ($includeId) {
@@ -89,38 +124,38 @@ class HeadTrackController extends Controller
     }
 
     /**
-     * Restrict a HeadTrack query to heads belonging to the encoder's department.
+     * Restrict a HeadTrack query to heads belonging to the encoder's allowed department(s).
      */
-    private function scopeHeadTracksQuery($query, ?int $departmentId)
+    private function scopeHeadTracksQuery($query, ?array $departmentIds)
     {
-        if ($departmentId === null) {
+        if ($departmentIds === null) {
             return $query;
         }
 
-        if ($departmentId === -1) {
+        if (empty($departmentIds)) {
             return $query->whereRaw('1 = 0');
         }
 
-        return $query->whereHas('employee', fn ($q) => $this->scopeHeadListQuery($q, $departmentId));
+        return $query->whereHas('employee', fn ($q) => $this->scopeHeadListQuery($q, $departmentIds));
     }
 
     /**
-     * Ensure the target HeadList entry belongs to the encoder's department.
+     * Ensure the target HeadList entry belongs to the encoder's allowed department(s).
      */
     private function authorizeHeadListId(int $headListId): void
     {
-        $departmentId = $this->encoderDepartmentId();
-        if ($departmentId === null) {
+        $departmentIds = $this->encoderDepartmentIds();
+        if ($departmentIds === null) {
             return;
         }
 
         $allowed = $this->scopeHeadListQuery(
             HeadList::where('id', $headListId),
-            $departmentId
+            $departmentIds
         )->exists();
 
         if (!$allowed) {
-            abort(403, 'Unauthorized. You can only manage heads within your department.');
+            abort(403, 'Unauthorized. You can only manage heads within your assigned department(s).');
         }
     }
 
@@ -279,11 +314,12 @@ class HeadTrackController extends Controller
      */
     public function index(Request $request)
     {
-        $encoderDepartmentId = $this->encoderDepartmentId();
-        $scopedDepartment = ($encoderDepartmentId !== null && $encoderDepartmentId > 0)
-            ? Department::find($encoderDepartmentId)
-            : null;
-        $encoderMissingDepartment = $encoderDepartmentId === -1;
+        $encoderDepartmentIds = $this->encoderDepartmentIds();
+        $scopedDepartments = ($encoderDepartmentIds !== null && !empty($encoderDepartmentIds))
+            ? Department::whereIn('id', $encoderDepartmentIds)->orderBy('acronym')->orderBy('title')->get()
+            : collect();
+        $scopedDepartment = $scopedDepartments->first();
+        $encoderMissingDepartment = $encoderDepartmentIds !== null && empty($encoderDepartmentIds);
 
         $period = $request->query('period', 'today');
         if (!in_array($period, ['today', 'weekly', 'monthly', 'custom'], true)) {
@@ -339,7 +375,7 @@ class HeadTrackController extends Controller
             HeadTrack::with(['employee.employee', 'employee.department', 'employee.division', 'logs.status'])
                 ->latest('date')
                 ->latest('id'),
-            $encoderDepartmentId
+            $encoderDepartmentIds
         );
 
         if ($period !== 'today') {
@@ -348,7 +384,7 @@ class HeadTrackController extends Controller
 
         $headTracks = $headTracksQuery->paginate(15)->withQueryString();
 
-        $heads = $this->getSelectableHeads($encoderDepartmentId);
+        $heads = $this->getSelectableHeads($encoderDepartmentIds);
 
         $statuses = HeadTrackStatus::where('is_active', true)
             ->orderBy('id')
@@ -359,7 +395,7 @@ class HeadTrackController extends Controller
             HeadTrack::with(['employee.employee', 'employee.department', 'employee.division', 'logs.status'])
                 ->whereBetween('date', [$startDateStr, $endDateStr])
                 ->orderBy('date'),
-            $encoderDepartmentId
+            $encoderDepartmentIds
         )->get();
 
         // Compute status counts (latest non-cancelled log per daily record in the range)
@@ -443,8 +479,8 @@ class HeadTrackController extends Controller
             'status',
         ])
             ->where('is_cancel', false)
-            ->whereHas('headTrack', function ($q) use ($encoderDepartmentId) {
-                $this->scopeHeadTracksQuery($q, $encoderDepartmentId);
+            ->whereHas('headTrack', function ($q) use ($encoderDepartmentIds) {
+                $this->scopeHeadTracksQuery($q, $encoderDepartmentIds);
             })
             ->where(function ($dateQ) use ($startDateStr, $endDateStr) {
                 $dateQ->where(function ($rangeQ) use ($startDateStr, $endDateStr) {
@@ -480,7 +516,7 @@ class HeadTrackController extends Controller
 
         // Collect all non-cancelled logs per HeadList ID for the reference date (plus overlapping multi-day ranges)
         // across ALL departments so both head_track_admin and head_track_encoder see every department's status.
-        $allScorecardHeads = $encoderDepartmentId === null
+        $allScorecardHeads = $encoderDepartmentIds === null
             ? $heads
             : $this->getSelectableHeads(null);
 
@@ -574,7 +610,7 @@ class HeadTrackController extends Controller
         // head(s) appears for both admins and encoders (styled grey when no log exists yet).
         $departmentScorecards = $allScorecardHeads
             ->groupBy('department_id')
-            ->map(function ($deptHeads) use ($buildHeadEntry, $encoderDepartmentId) {
+            ->map(function ($deptHeads) use ($buildHeadEntry, $encoderDepartmentIds) {
                 $first = $deptHeads->first();
                 $dept = $first?->department;
                 $entries = $deptHeads->map($buildHeadEntry)->values();
@@ -595,7 +631,8 @@ class HeadTrackController extends Controller
                 // Left-side color follows the Department Head's status (falls back to Department OIC, then Division Head/OIC)
                 $primaryHead = $deptHead ?? $deptOics->first() ?? $divHeads->first();
                 $deptId = $dept?->id ?? $first?->department_id;
-                $canManage = $encoderDepartmentId === null || (int) $deptId === $encoderDepartmentId;
+                $canManage = $encoderDepartmentIds === null
+                    || in_array((int) $deptId, $encoderDepartmentIds, true);
 
                 return [
                     'department_id'   => $deptId,
@@ -634,7 +671,7 @@ class HeadTrackController extends Controller
                 HeadTrack::with(['logs'])
                     ->whereBetween('date', [$trendStart->toDateString(), $trendEnd->toDateString()])
                     ->orderBy('date'),
-                $encoderDepartmentId
+                $encoderDepartmentIds
             )->get();
 
         // Map [dateString][statusId] => head count (based on each head's latest active log that day)
@@ -705,6 +742,7 @@ class HeadTrackController extends Controller
             'isLiveWindow',
             'scorecardRefDateStr',
             'scopedDepartment',
+            'scopedDepartments',
             'encoderMissingDepartment',
             'trendChartData'
         ));
@@ -866,8 +904,8 @@ class HeadTrackController extends Controller
      */
     public function create()
     {
-        $encoderDepartmentId = $this->encoderDepartmentId();
-        $heads = $this->getSelectableHeads($encoderDepartmentId);
+        $encoderDepartmentIds = $this->encoderDepartmentIds();
+        $heads = $this->getSelectableHeads($encoderDepartmentIds);
         $statuses = HeadTrackStatus::where('is_active', true)->orderBy('id')->get();
 
         return view('headtrack.create', compact('heads', 'statuses'));
@@ -980,8 +1018,8 @@ class HeadTrackController extends Controller
     {
         $this->authorizeHeadTrack($headtrack);
 
-        $encoderDepartmentId = $this->encoderDepartmentId();
-        $heads = $this->getSelectableHeads($encoderDepartmentId, (int) $headtrack->employee_id);
+        $encoderDepartmentIds = $this->encoderDepartmentIds();
+        $heads = $this->getSelectableHeads($encoderDepartmentIds, (int) $headtrack->employee_id);
 
         return view('headtrack.edit', compact('headtrack', 'heads'));
     }

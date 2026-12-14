@@ -4,12 +4,13 @@
         ? $user->authAssignments()->pluck('item_name')->all()
         : [];
     $isHeadTrackAdmin = in_array('head_track_admin', $userRoles, true);
-    $isHeadTrackEncoder = in_array('head_track_encoder', $userRoles, true);
+    $isHeadTrackEncoderGad = in_array('head_track_encoder_gad', $userRoles, true);
+    $isHeadTrackEncoder = in_array('head_track_encoder', $userRoles, true) || $isHeadTrackEncoderGad;
     $isSystemAdmin = in_array('Administrator', $userRoles, true);
 
     $roleLabel = $isHeadTrackAdmin
         ? 'HeadTrack Admin'
-        : ($isHeadTrackEncoder ? 'HeadTrack Encoder' : 'Staff Member');
+        : ($isHeadTrackEncoderGad ? 'HeadTrack Encoder (OEVP & GAD)' : ($isHeadTrackEncoder ? 'HeadTrack Encoder' : 'Staff Member'));
 
     $userName = $user->name ?? 'User';
     $initials = collect(explode(' ', trim($userName)))
