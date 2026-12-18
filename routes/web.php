@@ -75,6 +75,9 @@ Route::middleware('auth')->group(function () {
     Route::resource('auth-assignment', AuthAssignmentController::class);
 
     Route::resource('category', CategoryController::class);
+    Route::get('/department/export', [DepartmentController::class, 'export'])->name('department.export');
+    Route::get('/department/template', [DepartmentController::class, 'downloadTemplate'])->name('department.template');
+    Route::post('/department/import', [DepartmentController::class, 'import'])->name('department.import');
     Route::resource('department', DepartmentController::class);
     Route::get('/division/export', [DivisionController::class, 'export'])->name('division.export');
     Route::get('/division/template', [DivisionController::class, 'downloadTemplate'])->name('division.template');
